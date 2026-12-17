@@ -94,3 +94,20 @@ python -m pytest -q
 
 Aucun test n'appelle de service externe : Claude, OANDA, Telegram, SMTP et
 les flux de données sont simulés.
+
+## Skills Claude Code (`.claude/skills/`)
+
+Connaissances de trading que Claude Code charge quand le sujet se présente
+(dans ce dépôt) :
+
+| Thème | Skills |
+|---|---|
+| ICT | `ict-market-structure`, `ict-liquidity`, `ict-pd-arrays`, `ict-time-sessions`, `ict-trade-model` |
+| SMT | `smt-divergence` |
+| Orderflow et positionnement | `orderflow-analysis`, `cot-positioning` |
+| Fondamentale et informations publiques | `macro-fundamentals-fx`, `central-bank-analysis`, `economic-release-trading`, `news-impact-assessment`, `intermarket-analysis`, `market-data-free-sources` |
+| Décision et revue | `trading-confluence-checklist`, `trading-bot-journal-review` |
+
+Ces skills servent à Claude Code dans vos conversations. Le moteur de
+décision du bot (API Claude) ne les lit pas : il lit `regles.md`,
+`lecons.md` et le journal.
