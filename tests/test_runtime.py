@@ -15,7 +15,7 @@ from tradingbot.scheduler import Scheduler
 
 from .conftest import NOW
 
-BUY = Decision(action="BUY", instrument="EUR_USD", taille=1000, stop=1.095, objectif=1.12, raison="test")
+BUY = Decision(action="BUY", instrument="EUR_USD", taille=1000, stop=1.095, objectif=1.12, etoiles=4, raison="test")
 
 
 # --- exécuteur -----------------------------------------------------------------
@@ -179,7 +179,7 @@ def test_kill_switch_skips_cycle_and_flattens(settings, paper):
 
 def test_daily_trade_limit_across_cycles(settings, paper):
     bot = make_bot(settings, paper, BUY)
-    for _ in range(5):
+    for _ in range(6):
         bot.run_cycle(now=NOW)
         paper.close_position("EUR_USD")
     # trades_on() lit la date réelle des entrées ; on la cale sur NOW
@@ -210,3 +210,58 @@ def test_scheduler_runs_on_interval_and_trips_kill_switch_after_errors(settings,
     sched2.run(max_ticks=3)
     assert bot.kill_switch.is_active()
     assert any("erreur" in m.lower() for m in bot.notifier.msgs)
+
+
+# --- arrêts automatiques, sorties gérées, risque par position ----------------------
+
+def test_open_position_risk_is_remembered_and_forgotten(settings, paper, prices):
+    bot = make_bot(settings, paper, BUY.model_copy(update={"theme": "usd-baisse"}))
+    entry = bot.run_cycle(now=NOW)
+    assert entry["guard"]["risque"] > 0
+    state = bot._load_state()
+    assert state["ouvertes"]["EUR_USD"]["theme"] == "usd-baisse"
+    assert state["ouvertes"]["EUR_USD"]["objectif"] == 1.12
+    paper.close_position("EUR_USD")
+    bot.engine.decision = Decision.hold("rien")
+    bot.run_cycle(now=NOW)
+    assert bot._load_state()["ouvertes"] == {}
+
+
+def test_managed_exit_on_target(settings, paper, prices):
+    bot = make_bot(settings, paper, BUY)
+    bot.run_cycle(now=NOW)
+    paper.targets.clear()  # simule un courtier sans ordre d'objectif (crypto chez Alpaca)
+    prices["EUR_USD"] = 1.1250
+    bot.engine.decision = Decision.hold("rien")
+    bot.run_cycle(now=NOW)
+    assert paper.positions == {}
+    exits = [e for e in bot.journal.read_all() if e.get("event") == "sorties_gerees"]
+    assert exits and exits[0]["sorties"][0]["motif"] == "objectif"
+    assert any("🎯" in m for m in bot.notifier.msgs)
+
+
+def test_circuit_breaker_daily_loss_flattens_and_stops(settings, paper, prices):
+    bot = make_bot(settings, paper, Decision.hold("rien"))
+    bot.run_cycle(now=NOW)  # mémorise la valeur du compte en début de journée (10 000)
+    paper.balance = 9_650   # -3,5 % dans la journée
+    entry = bot.run_cycle(now=NOW)
+    assert entry["event"] == "cycle_skipped" and "arrêt automatique" in entry["reason"]
+    assert bot.kill_switch.is_active() and "perte du jour" in bot.kill_switch.reason()
+    assert len(bot.engine.calls) == 1  # Claude n'est plus appelé
+
+
+def test_circuit_breaker_drawdown_from_peak(settings, paper):
+    bot = make_bot(settings, paper, Decision.hold("rien"))
+    paper.balance = 12_000
+    bot.run_cycle(now=NOW)
+    paper.balance = 10_700  # -10,8 % depuis 12 000, mais nouvelle journée
+    entry = bot.run_cycle(now=NOW.replace(day=16))
+    assert "plus haut" in entry["reason"] and bot.kill_switch.is_active()
+
+
+def test_bot_wires_analysis_tool(settings, paper):
+    eng = NS(tool_handler=None, decide=lambda *a, **k: (Decision.hold("x"), {}))
+    settings.news_feeds, settings.calendar_url = [], ""
+    TradingBot(settings, paper, eng, RecNotifier())
+    out = eng.tool_handler("EUR_USD")
+    assert out["instrument"] == "EUR_USD" and "analyse" in out and out["marche_ouvert"] is True

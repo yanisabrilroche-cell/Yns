@@ -175,3 +175,42 @@ def collect_snapshot(
         news=[n.to_dict() for n in news[:25]], calendar=[e.to_dict() for e in upcoming], errors=errors,
     )
     return snap, events
+
+
+def analyze_symbol(broker: Broker, instrument: str, now: datetime | None = None) -> dict:
+    """Analyse complète d'un instrument à la demande (outil analyser_instrument de Claude).
+
+    Renvoie prix, analyse ICT multi-unités de temps, 10 dernières bougies
+    journalières, ouverture du marché et liquidité (actions). Ne lève jamais :
+    une erreur est renvoyée dans {"erreur": ...}.
+    """
+    from .analysis import analyze_instrument  # import local : évite un cycle d'import
+    from .instruments import asset_class
+
+    now = now or datetime.now(timezone.utc)
+    inst = instrument.strip().upper().replace("/", "_")
+    try:
+        q = broker.get_quote(inst)
+        candles = {g: broker.get_candles(inst, g, n) for g, n in CANDLE_PLAN.items()}
+        if not candles["D"] and not candles["H1"]:
+            return {"instrument": inst, "erreur": "aucune donnée de prix (ticker inconnu ?)"}
+        out = {
+            "instrument": inst,
+            "classe": asset_class(inst),
+            "bid": q.bid, "ask": q.ask, "heure_prix": q.time.isoformat(),
+            "marche_ouvert": broker.is_market_open(inst, now),
+            "analyse": analyze_instrument(candles, q.mid, now),
+            "bougies_d1": [
+                {"t": c.time.date().isoformat(), "o": c.open, "h": c.high, "l": c.low, "c": c.close, "v": c.volume}
+                for c in candles["D"][-10:]
+            ],
+        }
+        if out["classe"] == "action":
+            out["liquidite"] = broker.get_instrument_info(inst)
+        if len(candles["D"]) >= 2:
+            first, last = candles["D"][0].close, candles["D"][-1].close
+            out["variation_30j_pct"] = round((last - first) / first * 100, 2)
+            out["variation_veille_pct"] = round((last - candles["D"][-2].close) / candles["D"][-2].close * 100, 2)
+        return out
+    except Exception as exc:
+        return {"instrument": inst, "erreur": str(exc)[:300]}

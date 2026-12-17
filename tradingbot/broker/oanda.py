@@ -70,7 +70,8 @@ class OandaPracticeBroker(Broker):
     def get_candles(self, instrument: str, granularity: str = "H1", count: int = 50) -> list[Candle]:
         d = self._get(f"/instruments/{instrument}/candles", granularity=granularity, count=count, price="M")
         return [
-            Candle(_ts(c["time"]), float(c["mid"]["o"]), float(c["mid"]["h"]), float(c["mid"]["l"]), float(c["mid"]["c"]))
+            Candle(_ts(c["time"]), float(c["mid"]["o"]), float(c["mid"]["h"]), float(c["mid"]["l"]), float(c["mid"]["c"]),
+                   float(c.get("volume", 0)))
             for c in d["candles"] if c.get("complete", True)
         ]
 

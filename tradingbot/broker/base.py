@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
+
+from ..instruments import asset_class, us_regular_hours
 
 
 class LiveAccountRefused(RuntimeError):
@@ -37,6 +39,7 @@ class Candle:
     high: float
     low: float
     close: float
+    volume: float = 0.0
 
 
 @dataclass
@@ -81,6 +84,26 @@ class Broker(ABC):
 
     @abstractmethod
     def get_positions(self) -> list[Position]: ...
+
+    def is_market_open(self, instrument: str, now: datetime | None = None) -> bool:
+        """Le marché de l'instrument est-il ouvert ? (horloge simple par défaut)"""
+        if asset_class(instrument) == "action":
+            return us_regular_hours(now or datetime.now(timezone.utc))
+        return True
+
+    def get_instrument_info(self, instrument: str) -> dict:
+        """Infos de liquidité utilisées par le garde-fou pour les actions.
+
+        Par défaut : volume moyen en dollars sur les 20 dernières bougies
+        journalières. Un courtier peut ajouter tradable / shortable.
+        """
+        days = self.get_candles(instrument, "D", 20)
+        vols = [c.close * c.volume for c in days if c.volume]
+        return {
+            "tradable": True,
+            "volume_moyen_usd": sum(vols) / len(vols) if vols else 0.0,
+            "jours": len(days),
+        }
 
     # --- écriture ----------------------------------------------------------
     @abstractmethod

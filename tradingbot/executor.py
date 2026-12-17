@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass
 
 from .broker import Broker
 from .guard import GuardVerdict
+from .instruments import fractional_allowed
 from .killswitch import KillSwitch
 from .models import Decision
 
@@ -42,6 +43,8 @@ class Executor:
         if decision.action == "CLOSE":
             r = self.broker.close_position(decision.instrument)
         else:
-            units = int(decision.taille) * (1 if decision.action == "BUY" else -1)
+            # Crypto : quantités fractionnaires (0,05 BTC) ; sinon nombre entier d'unités.
+            qty = decision.taille if fractional_allowed(decision.instrument) else int(decision.taille)
+            units = qty * (1 if decision.action == "BUY" else -1)
             r = self.broker.place_market_order(decision.instrument, units, decision.stop, decision.objectif)
         return ExecutionReport(r.ok, False, r.message, r.order_id, r.fill_price)

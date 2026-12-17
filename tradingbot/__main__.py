@@ -37,7 +37,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Compte   : {acct}")
         print(f"Positions: {broker.get_positions()}")
         for inst in settings.instruments:
-            print(f"{inst:8} : {broker.get_quote(inst)}")
+            try:
+                q = broker.get_quote(inst)
+                print(f"{inst:8} : bid {q.bid} / ask {q.ask} ({q.time:%Y-%m-%d %H:%M} UTC), "
+                      f"marché {'ouvert' if broker.is_market_open(inst) else 'fermé'}")
+            except Exception as exc:
+                print(f"{inst:8} : ERREUR {exc}")
         print(f"Trading  : {'ACTIVÉ' if settings.trading_enabled else 'lecture seule'}")
         return 0
 

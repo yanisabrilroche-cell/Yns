@@ -27,7 +27,7 @@ def ctx(**kw):
 
 
 def buy(**kw):
-    d = dict(action="BUY", instrument="EUR_USD", taille=10_000, stop=1.0950, raison="test")
+    d = dict(action="BUY", instrument="EUR_USD", taille=10_000, stop=1.0950, etoiles=4, raison="test")
     d.update(kw)
     # Objectif par défaut largement au-delà du prix (R:R confortable) pour ne pas gêner les autres tests
     if "objectif" not in kw and d["stop"] is not None:
@@ -51,13 +51,13 @@ def test_kill_switch_blocks_everything():
 
 
 def test_instrument_not_allowed():
-    v = check(buy(instrument="BTC_USD"), RULES, ctx(quote=Quote("BTC_USD", 1, 1, NOW)))
+    v = check(buy(instrument="DOGE_USD"), RULES, ctx(quote=Quote("DOGE_USD", 1, 1, NOW)))
     assert not v.approved
     assert any("non autorisé" in x for x in v.violations)
 
 
 def test_size_too_large():
-    v = check(buy(taille=50_000, stop=1.0995), RULES, ctx())
+    v = check(buy(taille=200_000, stop=1.0995), RULES, ctx())
     assert any("taille" in x for x in v.violations)
 
 
@@ -98,14 +98,14 @@ def test_unknown_conversion_refused():
 
 
 def test_max_positions_and_one_per_instrument():
-    pos = [Position("GBP_USD", 1000, 1.27), Position("USD_JPY", 1000, 150)]
+    pos = [Position(i, 1000, 1.0) for i in ("GBP_USD", "USD_JPY", "AUD_USD", "USD_CAD", "USD_CHF")]
     assert any("positions ouvertes" in x for x in check(buy(), RULES, ctx(positions=pos)).violations)
     v = check(buy(), RULES, ctx(positions=[Position("EUR_USD", 1000, 1.1)]))
     assert any("déjà ouverte" in x for x in v.violations)
 
 
 def test_daily_trade_count():
-    assert any("trades aujourd'hui" in x for x in check(buy(), RULES, ctx(trades_today=5)).violations)
+    assert any("trades aujourd'hui" in x for x in check(buy(), RULES, ctx(trades_today=6)).violations)
 
 
 def test_daily_loss_limit():
@@ -179,3 +179,119 @@ def test_new_rule_keys_are_optional():
     from tradingbot.guard import parse_rules
     r = parse_rules(text)
     assert r.ratio_rr_min == 0 and not r.objectif_obligatoire and r.kill_zones_ny == ()
+
+
+# --- actions, crypto, étoiles, thèmes ------------------------------------------
+
+STOCK_TIME = NOW.replace(hour=15)  # 10:00 à New York : séance US ouverte
+LIQUID = {"tradable": True, "volume_moyen_usd": 1e9, "shortable": True}
+
+
+def stock_ctx(**kw):
+    base = dict(now=STOCK_TIME, quote=Quote("XOM", 99.99, 100.01, STOCK_TIME), instrument_info=LIQUID)
+    base.update(kw)
+    return ctx(**base)
+
+
+def stock(**kw):
+    # risque = 16 × (4,01 + 2 % de gap) ≈ 96 $ ; montant engagé ≈ 1 600 $ ; R:R ≈ 3,7
+    d = dict(instrument="XOM", taille=16, stop=96.0, objectif=115.0, etoiles=4, theme="petrole-hausse")
+    d.update(kw)
+    return buy(**d)
+
+
+def test_stock_buy_approved_and_risk_includes_gap():
+    v = check(stock(), RULES, stock_ctx())
+    assert v.approved, v.violations
+    assert v.risque == pytest.approx(16 * (100.01 - 96 + 100.01 * 0.02), abs=0.01)
+    assert v.theme == "petrole-hausse"
+
+
+def test_stock_liquidity_price_and_tradable():
+    assert any("liquidité" in x for x in check(stock(), RULES, stock_ctx(instrument_info=None)).violations)
+    thin = {"tradable": True, "volume_moyen_usd": 5e6}
+    assert any("volume moyen" in x for x in check(stock(), RULES, stock_ctx(instrument_info=thin)).violations)
+    halted = {**LIQUID, "tradable": False}
+    assert any("non négociable" in x for x in check(stock(), RULES, stock_ctx(instrument_info=halted)).violations)
+    penny = Quote("XOM", 3.99, 4.01, STOCK_TIME)
+    v = check(stock(stop=3.8, objectif=5.0, taille=10), RULES, stock_ctx(quote=penny))
+    assert any("penny" in x for x in v.violations)
+
+
+def test_stock_short_and_hours():
+    short = stock(action="SELL", stop=104.0, objectif=85.0)
+    assert any("découvert" in x for x in check(short, RULES, stock_ctx()).violations)
+    assert any("bourse US fermée" in x for x in check(stock(), RULES, stock_ctx(market_open=False)).violations)
+    early = STOCK_TIME.replace(hour=14, minute=35)  # 09:35 New York : trop près de l'ouverture
+    v = check(stock(), RULES, stock_ctx(now=early, quote=Quote("XOM", 99.99, 100.01, early)))
+    assert any("horaires actions" in x for x in v.violations)
+    # Les kill zones forex ne s'appliquent pas aux actions : 13:00 New York est accepté.
+    afternoon = STOCK_TIME.replace(hour=18)
+    assert check(stock(), RULES, stock_ctx(now=afternoon, quote=Quote("XOM", 99.99, 100.01, afternoon))).approved
+
+
+def test_stars_minimum_and_risk_by_stars():
+    assert any("étoile" in x for x in check(stock(etoiles=3), RULES, stock_ctx()).violations)
+    assert any("note" in x for x in check(stock(etoiles=None), RULES, stock_ctx()).violations)
+    # 24 actions ≈ 144 $ de risque : refusé à 4 étoiles (max 100), accepté à 5 (max 150)
+    assert any("risque" in x for x in check(stock(taille=24), RULES, stock_ctx()).violations)
+    assert check(stock(taille=24, etoiles=5), RULES, stock_ctx()).approved
+
+
+def test_theme_and_total_risk_caps():
+    pos = [Position("CVX", 10, 150), Position("USO", 10, 80)]
+    risks = {"CVX": {"risque": 150, "theme": "petrole-hausse"}, "USO": {"risque": 150, "theme": "petrole-hausse"}}
+    v = check(stock(), RULES, stock_ctx(positions=pos, open_risks=risks))
+    assert any("thème" in x for x in v.violations)
+    assert check(stock(theme="defense"), RULES, stock_ctx(positions=pos, open_risks=risks)).approved
+    pos3 = pos + [Position("LMT", 1, 500)]
+    risks3 = {**risks, "LMT": {"risque": 150, "theme": "defense"}}
+    v = check(stock(theme="autre"), RULES, stock_ctx(positions=pos3, open_risks=risks3))
+    assert any("risque total" in x for x in v.violations)
+    # Positions sans risque connu (ouvertes à la main) : comptées au maximum, 1,5 % chacune.
+    # 3 × 150 + 96 > 500 (5 % du compte) -> refus
+    manual = [Position("CVX", 1, 150), Position("USO", 1, 80), Position("LMT", 1, 500)]
+    assert any("risque total" in x for x in check(stock(), RULES, stock_ctx(positions=manual)).violations)
+
+
+def test_exposure_and_no_leverage():
+    v = check(stock(taille=30, stop=98.5, objectif=104.0, etoiles=5), RULES, stock_ctx())
+    assert any("exposition" in x for x in v.violations)  # 3 000 $ > 25 % de 10 000
+    pos = [Position("SPY", 60, 150)]  # 9 000 $ déjà engagés
+    v = check(stock(), RULES, stock_ctx(positions=pos, open_risks={"SPY": {"risque": 50, "theme": "indices"}}))
+    assert any("levier" in x for x in v.violations)
+
+
+def test_crypto_fractional_weekend_and_no_short():
+    saturday = NOW.replace(day=19, hour=3)
+    q = Quote("BTC_USD", 95_000, 95_010, saturday)
+    btc = buy(instrument="BTC_USD", taille=0.01, stop=92_000, objectif=102_000, theme="btc")
+    v = check(btc, RULES, ctx(now=saturday, quote=q))
+    assert v.approved, v.violations
+    short = buy(action="SELL", instrument="BTC_USD", taille=0.01, stop=98_000, objectif=88_000)
+    assert any("découvert" in x for x in check(short, RULES, ctx(now=saturday, quote=q)).violations)
+    v = check(buy(instrument="EUR_USD", taille=10_000.5), RULES, ctx())
+    assert any("entier" in x for x in v.violations)
+
+
+def test_gold_uses_forex_hours_and_metal_stop_limits():
+    q = Quote("XAU_USD", 2649.5, 2650.5, NOW)
+    gold = buy(instrument="XAU_USD", taille=2, stop=2610, objectif=2740, theme="or-refuge")
+    assert check(gold, RULES, ctx(quote=q)).approved
+    late = NOW.replace(hour=22)
+    assert any("hors heures" in x for x in check(gold, RULES, ctx(now=late, quote=q)).violations)
+    far = buy(instrument="XAU_USD", taille=1, stop=2550, objectif=2900)
+    assert any("trop loin" in x for x in check(far, RULES, ctx(quote=q)).violations)
+
+
+def test_close_allowed_on_any_held_instrument():
+    close = Decision(action="CLOSE", instrument="XOM", raison="thèse invalidée")
+    assert check(close, RULES, ctx(positions=[Position("XOM", 10, 100)])).approved
+
+
+def test_per_class_values_need_every_class():
+    text = (ROOT / "regles.md").read_text().replace(
+        "distance_stop_min_pct: {forex: 0.05, metal: 0.1, crypto: 0.5, action: 0.5}",
+        "distance_stop_min_pct: {forex: 0.05}")
+    with pytest.raises(RulesError):
+        parse_rules(text)

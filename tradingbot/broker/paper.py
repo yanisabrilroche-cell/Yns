@@ -11,17 +11,20 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
+from ..instruments import asset_class, quote_to_account_rate
 from .base import Account, Broker, Candle, OrderResult, Position, Quote
 
 GRANULARITY_STEP = {"M5": timedelta(minutes=5), "M15": timedelta(minutes=15), "H1": timedelta(hours=1),
                     "H4": timedelta(hours=4), "D": timedelta(days=1)}
 
-DEFAULT_PRICES = {"EUR_USD": 1.08, "GBP_USD": 1.27, "USD_JPY": 150.0, "AUD_USD": 0.66}
+DEFAULT_PRICES = {"EUR_USD": 1.08, "GBP_USD": 1.27, "USD_JPY": 150.0, "AUD_USD": 0.66,
+                  "XAU_USD": 2650.0, "XAG_USD": 31.0, "BTC_USD": 95_000.0, "ETH_USD": 3_500.0}
+DEFAULT_STOCK_PRICE = 100.0  # toute action inconnue démarre à 100 $
 
 
 def random_walk_price(instrument: str, _rng: dict[str, random.Random] = {}) -> float:  # noqa: B006
     rng = _rng.setdefault(instrument, random.Random(instrument))
-    base = DEFAULT_PRICES.get(instrument, 1.0)
+    base = DEFAULT_PRICES.get(instrument, DEFAULT_STOCK_PRICE if "_" not in instrument else 1.0)
     return round(base * (1 + rng.gauss(0, 0.001)), 5)
 
 
@@ -75,13 +78,17 @@ class PaperBroker(Broker):
     # --- lecture ----------------------------------------------------------
     def get_quote(self, instrument: str) -> Quote:
         mid = self.price_source(instrument)
-        half = self.spread * (100 if "JPY" in instrument else 1) / 2
+        if asset_class(instrument) == "forex":
+            half = self.spread * (100 if "JPY" in instrument else 1) / 2
+        else:
+            half = mid * 0.0001  # écart de 0,02 % pour l'or, la crypto et les actions
         return Quote(instrument, round(mid - half, 5), round(mid + half, 5), datetime.now(timezone.utc))
 
     def _pnl(self, p: Position, q: Quote) -> float:
         exit_price = q.bid if p.units > 0 else q.ask
         pnl_quote = (exit_price - p.avg_price) * p.units
-        return pnl_quote / q.mid if self.currency == p.instrument.split("_")[0] else pnl_quote
+        rate = quote_to_account_rate(p.instrument, self.currency, q.mid)
+        return pnl_quote * (rate if rate is not None else 1.0)
 
     def _check_stops(self) -> None:
         for inst in list(self.positions):
@@ -106,7 +113,7 @@ class PaperBroker(Broker):
         out = []
         for i in range(count, 0, -1):
             o, c = self.price_source(instrument), self.price_source(instrument)
-            out.append(Candle(last - i * step, o, max(o, c) * 1.0005, min(o, c) * 0.9995, c))
+            out.append(Candle(last - i * step, o, max(o, c) * 1.0005, min(o, c) * 0.9995, c, 1_000_000.0))
         return out
 
     def get_positions(self) -> list[Position]:

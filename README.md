@@ -5,15 +5,21 @@ décision à Claude (avec recherche web), la fait valider par un **garde-fou en
 code** basé sur `regles.md`, l'exécute sur un **compte de démo**, la consigne
 dans un journal et envoie une alerte.
 
+Il trade le forex, l'or et l'argent, la crypto (BTC, ETH) et les actions et
+ETF américains, en combinant analyse technique ICT et lecture des événements
+(géopolitique, banques centrales, chocs d'offre).
+
 > ⚠️ Projet pédagogique. Aucun compte réel n'est supporté : le simulateur est
-> démo par construction et l'adaptateur OANDA est figé sur le serveur
-> `api-fxpractice.oanda.com` (toute autre adresse est refusée avant chaque ordre).
+> démo par construction, l'adaptateur OANDA est figé sur
+> `api-fxpractice.oanda.com` et l'adaptateur Alpaca sur
+> `paper-api.alpaca.markets` (toute autre adresse est refusée avant chaque ordre).
 
 ## Architecture
 
 | # | Module | Fichier |
 |---|--------|---------|
-| 1 | Connexion courtier (lecture, puis ordres) | `tradingbot/broker/` — `paper.py` (simulateur), `oanda.py` (démo OANDA) |
+| 1 | Connexion courtier (lecture, puis ordres) | `tradingbot/broker/` — `paper.py` (simulateur), `oanda.py` (démo OANDA), `alpaca.py` (paper Alpaca), `router.py` (les deux) |
+| 1b | Classes d'actifs : forex, métal, crypto, action | `tradingbot/instruments.py` |
 | 2 | Données : prix D1/H1/M15, news RSS, calendrier économique | `tradingbot/data.py` |
 | 2b | Analyse ICT/SMT calculée en code (structure, FVG, sessions, kill zones, SMT) | `tradingbot/analysis.py` |
 | 3 | Décision Claude + recherche web → JSON | `tradingbot/decision.py`, `tradingbot/models.py` |
@@ -31,22 +37,34 @@ Cycle : `données → Claude → garde-fou → exécution → journal → alerte
 1. **Lecture seule par défaut** : `TRADING_ENABLED=false` → les décisions
    sont calculées, validées et journalisées, mais aucun ordre n'est envoyé.
 2. **Démo uniquement** : `assert_demo()` au démarrage et avant chaque ordre.
-3. **Garde-fou** : instruments autorisés, taille max, stop obligatoire et du
-   bon côté, distance du stop, risque max par trade (converti dans la devise
-   du compte ; conversion inconnue ⇒ refus), positions max, une position par
-   instrument, trades max par jour, perte journalière max, heures/jours de
-   trading, blackout ±30 min autour des annonces à fort impact, objectif
-   (take profit) obligatoire et du bon côté, R:R minimum (2 par défaut),
-   ouverture seulement dans les kill zones Londres (02:00–05:00) et New York
-   (07:00–11:00), en heure de New York (heure d'été gérée).
-   Les limites sont lues dans le bloc ` ```yaml regles ` de `regles.md`.
+3. **Garde-fou** (bloc ` ```yaml regles ` de `regles.md`) :
+   - note minimale de 4 étoiles ; risque au stop de 1 % du compte à 4 étoiles,
+     1,5 % à 5 étoiles ;
+   - risque cumulé plafonné par thème (3 %, un même pari décliné sur plusieurs
+     instruments) et au total (5 %) ;
+   - stop et objectif obligatoires, du bon côté, distance du stop par classe
+     d'actifs, R:R d'au moins 2 ;
+   - actions : liquidité minimale (20 M$ échangés par jour), prix minimal
+     (pas de penny stocks), 2 % de gap ajoutés au risque, séance US
+     uniquement (09:45–15:45 New York), pas de vente à découvert ;
+   - actions et crypto : 25 % du compte au plus par position, et aucun levier
+     (montant engagé total ≤ valeur du compte) ;
+   - forex et or : kill zones Londres (02:00–05:00) et New York (07:00–11:00),
+     en heure de New York (heure d'été gérée) ; crypto : 24 h/24 ;
+   - positions max, une position par instrument, trades max par jour, perte
+     journalière max, blackout ±30 min autour des annonces à fort impact ;
+   - risque non convertible dans la devise du compte ⇒ refus.
 4. **Toute réponse douteuse de Claude devient `HOLD`** : JSON invalide,
    refus, réponse tronquée, erreur API.
 5. **Arrêt d'urgence** : bouton sur chaque message Telegram, commandes
    `/stop` `/status` `/resume` (seul `TELEGRAM_CHAT_ID` est écouté), ou
    `python -m tradingbot stop`. Il ferme les positions et bloque tous les
    cycles jusqu'à `resume`. Il se déclenche aussi seul après 3 erreurs de
-   cycle consécutives.
+   cycle consécutives, après 3 % de perte dans la journée, ou après 10 % de
+   baisse depuis le plus haut du compte.
+6. **Sorties surveillées** : à chaque cycle, le bot ferme une position dont
+   l'objectif ou le stop est atteint si le courtier ne l'a pas fait (cas de la
+   crypto chez Alpaca, qui n'accepte pas d'ordre d'objectif).
 
 ## Installation
 
@@ -75,10 +93,26 @@ relire `data/journal.jsonl`, compléter `lecons.md` → seulement ensuite
 
 ## Courtier
 
-`BROKER=paper` (défaut) : simulateur local avec prix aléatoires, pour tester le
-pipeline. `BROKER=oanda` : compte de démo OANDA (`OANDA_PRACTICE_TOKEN`,
-`OANDA_PRACTICE_ACCOUNT_ID`). Pour un autre courtier, implémentez
-`tradingbot/broker/base.py:Broker` et ajoutez-le à `make_broker`.
+| `BROKER` | Courtier | Instruments |
+|---|---|---|
+| `paper` (défaut) | simulateur local, prix aléatoires | tous, pour tester le pipeline |
+| `oanda` | compte de démo OANDA (`OANDA_PRACTICE_TOKEN`, `OANDA_PRACTICE_ACCOUNT_ID`) | forex, or (`XAU_USD`), argent |
+| `alpaca` | compte paper Alpaca (`ALPACA_PAPER_KEY_ID`, `ALPACA_PAPER_SECRET_KEY`) | actions et ETF US, crypto (`BTC_USD`) |
+| `mixte` | OANDA + Alpaca, chaque ordre part vers le bon courtier | tout |
+
+Avec `mixte`, le garde-fou mesure le risque en % de la somme des deux comptes,
+qui doivent être dans la même devise.
+
+Chez Alpaca :
+- une action est achetée avec un ordre « bracket » : stop et objectif posés
+  chez le courtier, valables jusqu'à annulation ;
+- une crypto est achetée au marché, puis protégée par un ordre stop-limite ;
+  l'objectif est surveillé par le bot ;
+- les données gratuites viennent du flux IEX, qui n'a pas toujours de cotation :
+  le bot prend alors le dernier échange.
+
+Pour un autre courtier, implémentez `tradingbot/broker/base.py:Broker` et
+ajoutez-le à `make_broker`.
 
 ## Appel à Claude
 
@@ -103,13 +137,31 @@ regarder le futur :
 - l'heure de New York et la kill zone active ;
 - les corrélations H1 entre paires et les divergences SMT.
 
-Claude reçoit ce résumé avec les 24 dernières bougies H1, et applique
-`methode.md` : un score de confluence sur 100 (fondamentale 30, structure 25,
-liquidité et déclencheur 25, timing et SMT 20). Il trade à partir de 60, à
-demi-taille entre 60 et 74, sinon HOLD. Il fixe un stop au-delà du sweep et un
-objectif sur la liquidité visée. `methode.md` est un résumé des skills du
-plugin ci-dessous : modifiez-le pour changer la façon dont le bot raisonne.
-Les limites dures restent dans `regles.md`, contrôlées par le garde-fou.
+Claude reçoit ce résumé avec les 24 dernières bougies H1. Pendant le cycle, il
+peut aussi :
+- chercher sur le web (actualité, géopolitique, banques centrales) ;
+- appeler l'outil `analyser_instrument` sur n'importe quel ticker hors de la
+  liste surveillée (XOM, LMT, FRO, USO…) : prix, structure, FVG, 10 dernières
+  bougies journalières, variation sur 30 jours, liquidité, ouverture du marché.
+  8 analyses au maximum par cycle.
+
+Il applique ensuite `methode.md`, qui note chaque trade de 1 à 5 étoiles sur
+l'une de deux grilles :
+- **grille A (ICT)** pour le trading technique : fond, structure, liquidité
+  prise, déclencheur M15, timing et SMT ;
+- **grille B (événement)** pour les actions, ETF et matières premières :
+  catalyseur confirmé, pas encore dans les prix, confirmation des marchés liés,
+  technique, qualité de l'entreprise.
+
+La grille B suit la « chaîne de conséquences » d'un événement : par exemple un
+blocage du détroit d'Ormuz fait monter le pétrole, les producteurs et les
+armateurs de pétroliers, l'or et la défense, et fait baisser les compagnies
+aériennes. Les positions d'un même pari portent le même `theme`, et leur risque
+s'additionne.
+
+`methode.md` est un résumé des skills du plugin ci-dessous : modifiez-le pour
+changer la façon dont le bot raisonne. Les limites dures restent dans
+`regles.md`, contrôlées par le garde-fou.
 
 ## Tests
 
@@ -117,8 +169,8 @@ Les limites dures restent dans `regles.md`, contrôlées par le garde-fou.
 python -m pytest -q
 ```
 
-Aucun test n'appelle de service externe : Claude, OANDA, Telegram, SMTP et
-les flux de données sont simulés.
+Aucun test n'appelle de service externe : Claude, OANDA, Alpaca, Telegram,
+SMTP et les flux de données sont simulés.
 
 ## Plugin de skills de trading
 

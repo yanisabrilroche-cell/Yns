@@ -12,6 +12,8 @@ class Decision(BaseModel):
     taille: float | None = Field(default=None, description="Nombre d'unités, toujours positif")
     stop: float | None = Field(default=None, description="Prix du stop-loss")
     objectif: float | None = Field(default=None, description="Prix de l'objectif (take profit)")
+    etoiles: int | None = Field(default=None, ge=1, le=5, description="Note du trade selon methode.md")
+    theme: str | None = Field(default=None, description="Pari sous-jacent, ex. 'petrole-hausse'")
     raison: str = ""
 
     @model_validator(mode="after")
@@ -19,7 +21,9 @@ class Decision(BaseModel):
         if self.action in ("BUY", "SELL", "CLOSE") and not self.instrument:
             raise ValueError(f"{self.action} exige un instrument")
         if self.instrument:
-            self.instrument = self.instrument.upper().replace("/", "_")
+            self.instrument = self.instrument.strip().upper().replace("/", "_")
+        if self.theme:
+            self.theme = self.theme.strip().lower()
         return self
 
     @classmethod
@@ -35,8 +39,10 @@ DECISION_JSON_SCHEMA = {
         "taille": {"type": ["number", "null"]},
         "stop": {"type": ["number", "null"]},
         "objectif": {"type": ["number", "null"]},
+        "etoiles": {"type": ["integer", "null"], "minimum": 1, "maximum": 5},
+        "theme": {"type": ["string", "null"]},
         "raison": {"type": "string"},
     },
-    "required": ["action", "instrument", "taille", "stop", "objectif", "raison"],
+    "required": ["action", "instrument", "taille", "stop", "objectif", "etoiles", "theme", "raison"],
     "additionalProperties": False,
 }

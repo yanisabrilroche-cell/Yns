@@ -94,3 +94,55 @@ def test_engine_includes_method_and_objective():
     assert d.objectif == 1.12
     system = fake.calls[0]["system"][0]["text"]
     assert "METHODE ICT" in system and '"objectif"' in system
+
+
+def tool_use(inst, id_="tu_1"):
+    return NS(type="tool_use", id=id_, name="analyser_instrument", input={"instrument": inst})
+
+
+def test_engine_runs_analysis_tool_then_decides():
+    final = ('{"action": "BUY", "instrument": "XOM", "taille": 16, "stop": 96, "objectif": 115, '
+             '"etoiles": 5, "theme": "Petrole-Hausse", "raison": "B: 1-5"}')
+    fake = FakeMessages([
+        response("tool_use", [text_block("Je vérifie XOM."), tool_use("XOM")]),
+        response(content=[text_block(final)]),
+    ])
+    seen = []
+    eng = engine(fake)
+    eng.tool_handler = lambda inst: seen.append(inst) or {"instrument": inst, "ask": 100.0}
+    d, meta = eng.decide("R", "L", {}, [])
+    assert seen == ["XOM"] and meta["analyses"] == ["XOM"]
+    assert d.etoiles == 5 and d.theme == "petrole-hausse"
+    assert any(t.get("name") == "analyser_instrument" for t in fake.calls[0]["tools"])
+    result = fake.calls[1]["messages"][-1]["content"][0]
+    assert result["type"] == "tool_result" and result["tool_use_id"] == "tu_1" and '"ask": 100.0' in result["content"]
+
+
+def test_engine_tool_errors_and_limit():
+    from tradingbot.decision import MAX_TOOL_CALLS
+    calls = [response("tool_use", [tool_use(f"T{i}", f"id{i}")]) for i in range(MAX_TOOL_CALLS + 1)]
+    fake = FakeMessages(calls + [response(content=[text_block('{"action": "HOLD", "raison": "rien"}')])])
+    eng = engine(fake)
+
+    def handler(inst):
+        if inst == "T0":
+            raise RuntimeError("ticker inconnu")
+        return {"ok": inst}
+
+    eng.tool_handler = handler
+    d, meta = eng.decide("R", "L", {}, [])
+    assert d.action == "HOLD" and len(meta["analyses"]) == MAX_TOOL_CALLS
+    first = fake.calls[-1]["messages"][2]["content"][0]  # la liste de messages est partagée
+    assert first["is_error"] and "ticker inconnu" in first["content"]
+    last = fake.calls[-1]["messages"][-1]["content"][0]
+    assert last["is_error"] and "limite" in last["content"]
+
+
+def test_engine_without_handler_has_no_custom_tool():
+    fake = FakeMessages([response(content=[text_block('{"action": "HOLD", "raison": "r"}')])])
+    engine(fake).decide("R", "L", {}, [])
+    assert [t["name"] for t in fake.calls[0]["tools"]] == ["web_search"]
+
+
+def test_invalid_star_rating_becomes_hold():
+    assert parse_decision('{"action": "BUY", "instrument": "XOM", "etoiles": 7, "raison": "x"}').action == "HOLD"

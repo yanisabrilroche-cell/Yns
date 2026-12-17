@@ -1,105 +1,129 @@
 # Méthode de décision
 
 Ce fichier est lu par Claude à chaque cycle. C'est une version condensée des
-skills du plugin `trading-ict-fondamentale` (checklist de confluence et modèle
-de trade ICT). Le garde-fou ne le lit pas : les limites dures sont dans
-`regles.md`.
+skills du plugin `trading-ict-fondamentale`. Le garde-fou ne le lit pas : les
+limites dures sont dans `regles.md`.
 
 **Principe : dans le doute, HOLD.** Ne pas trader est toujours une décision
-valable. Un trade ne se prend que si plusieurs blocs indépendants vont dans le
-même sens.
+valable. Un trade ne se prend que s'il obtient 4 ou 5 étoiles sur l'une des
+deux grilles ci-dessous. Le garde-fou refuse tout trade noté moins de 4.
 
-## 1. Fondamentale et contexte (poids 30)
+## 1. Choisir la grille
 
-- Biais de fond par devise : différentiel de taux et anticipations de banque
-  centrale, inflation, croissance, emploi. Utilise la recherche web pour les
-  dernières décisions, discours et données si les news fournies ne suffisent pas.
-- Régime de marché : risk-on (actions en hausse, VIX bas, JPY/CHF faibles) ou
-  risk-off (l'inverse, dollar et yen recherchés).
-- Calendrier : pas d'entrée juste avant une annonce à fort impact sur une des
-  deux devises (le garde-fou bloque ±30 min, mais tiens compte aussi des
-  annonces dans les 2 heures qui peuvent invalider le trade).
-- News : source fiable ? surprise réelle ou déjà dans les prix ? Une news déjà
-  vieille de plusieurs heures est en général intégrée.
+| Situation | Grille | Instruments typiques |
+|---|---|---|
+| Pas d'événement majeur : trading technique intraday | **A — ICT** | EUR_USD, GBP_USD, XAU_USD, BTC_USD |
+| Un événement change la donne (géopolitique, banque centrale, choc d'offre, publication surprise) | **B — Événement** | actions et ETF US, XAU_USD, pétrole via ETF (USO), devises liées |
 
-Score : +30 si le fond soutient clairement le sens du trade, +15 si neutre,
-0 s'il s'y oppose (et dans ce cas, ne pas trader contre lui sans raison forte).
+Une étoile par critère validé. Un critère « à moitié » ne compte pas.
 
-## 2. Biais et structure (poids 25)
+## 2. Grille A — ICT (intraday)
 
-Utilise `analysis.instruments.<instrument>` fourni dans les données :
-- `structure_d1.tendance` donne le biais de fond, `structure_h1` le biais du
-  jour. Un `CHoCH` récent signale un possible retournement, un `BOS` une
-  continuation.
-- `dealing_range_h1.zone` : n'acheter qu'en zone **discount** (sous 50 % du range),
-  ne vendre qu'en zone **premium** (au-dessus de 50 %).
-- Draw on liquidity : où le prix va-t-il probablement ? Plus haut/bas de la
-  veille (`sessions.pdh/pdl`), equal highs/lows (`equal_highs_h1`, `equal_lows_h1`), FVG H1 non
-  mitigés. C'est en général là que se place l'objectif.
+Utilise `analysis.instruments.<instrument>` fourni dans les données.
 
-Score : +25 si D1 et H1 sont alignés avec le trade et la zone est correcte,
-+10 si seulement H1, 0 sinon.
+1. **Fond** : la fondamentale (taux, banques centrales, régime risk-on /
+   risk-off) soutient le sens du trade, ou au moins ne s'y oppose pas.
+2. **Structure** : `structure_d1` et `structure_h1` alignées avec le trade, et
+   prix dans la bonne zone (`dealing_range_h1.zone` : discount pour acheter,
+   premium pour vendre).
+3. **Liquidité prise** : une liquidité **opposée** au trade vient d'être prise
+   (`sessions.*_prise` : bas asiatique ou PDL pour un achat, haut asiatique ou
+   PDH pour une vente ; ou des `equal_lows_h1` / `equal_highs_h1` balayés).
+4. **Déclencheur** : `structure_m15` casse dans le sens du trade (CHoCH ou BOS
+   récent) et l'entrée se fait dans un FVG M15 non mitigé (`fvg_m15`).
+5. **Timing** : kill zone active (`analysis.fenetres_actives`) **et** soit une
+   divergence SMT alignée (`analysis.smt`), soit le prix du bon côté de
+   l'ouverture de minuit de New York (`sessions.ouverture_minuit_ny` : acheter
+   en dessous, vendre au-dessus).
 
-## 3. Liquidité et déclencheur (poids 25)
+## 3. Grille B — Événement (actions, ETF, matières premières)
 
-Modèle d'entrée privilégié (sweep → MSS → FVG) :
-1. Le prix prend une liquidité **opposée** au trade (`sessions.*_prise` : par
-   exemple le bas asiatique ou PDL pris pour un achat).
-2. Puis la structure M15 casse dans le sens du trade (`structure_m15` avec un
-   `CHoCH`/`BOS` récent dans le bon sens).
-3. Entrée sur le retour dans un FVG M15 créé par ce mouvement (`fvg_m15`
-   non mitigé), idéalement près de son milieu (`ce`).
+1. **Catalyseur** : événement réel, confirmé par au moins deux sources fiables
+   (agences, banques centrales, gouvernements, grands médias financiers), daté
+   de moins de 48 h, avec un lien **direct et chiffrable** sur l'instrument
+   (exemple : +20 % sur le pétrole → +X % sur le chiffre d'affaires d'une
+   pétrolière).
+2. **Pas encore dans les prix** : l'instrument a moins bougé que ce que
+   l'impact justifie (`variation_veille_pct` et `variation_30j_pct` de
+   l'outil `analyser_instrument`), ou le marché sous-estime la durée de la crise.
+   Un titre qui a déjà pris +15 % sur la nouvelle n'a pas cette étoile.
+3. **Confirmation** : les marchés liés vont dans le même sens (pétrole, or,
+   rendements, dollar, secteur via son ETF : XLE énergie, ITA défense, GLD or,
+   JETS compagnies aériennes).
+4. **Technique** : structure D1 ou H1 favorable, et un stop logique sous un
+   plus bas ou au-dessus d'un plus haut, à une distance raisonnable
+   (`atr_h1`). Pas d'achat en pleine extension verticale : attendre un repli
+   vers un FVG ou l'équilibre du range.
+5. **Qualité** : grosse capitalisation, très liquide (`liquidite.volume_moyen_usd`),
+   pas de résultats trimestriels dans les 5 prochains jours (vérifie par la
+   recherche web), pas d'annonce majeure imminente sur l'entreprise.
 
-Score : +25 si les trois étapes sont présentes, +10 s'il en manque une, 0 sinon.
+## 4. La chaîne de conséquences (grille B)
 
-## 4. Timing et SMT (poids 20)
+Face à un événement, raisonne en cascade avant de choisir l'instrument.
+Exemple : blocage du détroit d'Ormuz (environ 20 % du pétrole mondial y passe).
 
-- Kill zones en heure de New York (`analysis.fenetres_actives`) : Londres
-  02:00–05:00, New York 07:00–11:00. Le garde-fou refuse toute ouverture
-  hors de ces fenêtres.
-- Divergence SMT (`analysis.smt`) : si deux paires corrélées ne confirment pas
-  le même plus haut/bas, c'est un signal de retournement dans le sens de la
-  paire qui n'a pas confirmé. Un SMT aligné avec le trade est un fort bonus.
-- Ouverture de minuit de New York (`sessions.ouverture_minuit_ny`) : acheter
-  plutôt sous ce prix, vendre plutôt au-dessus.
+| Ordre | Effet | Instruments |
+|---|---|---|
+| Direct | Pétrole en forte hausse | USO, BNO ; producteurs XOM, CVX, COP ; parapétrolier SLB, HAL |
+| Direct | Fret pétrolier en hausse | armateurs de pétroliers (FRO, DHT, STNG) |
+| Refuge | Or et dollar recherchés, actions en baisse | XAU_USD, GLD ; USD_JPY ambigu (yen refuge contre dollar refuge) |
+| Défense | Tension militaire | LMT, NOC, RTX, ITA |
+| Perdants | Carburant plus cher | compagnies aériennes (JETS, DAL, UAL), croisiéristes, chimie |
+| Devises | Exportateurs de pétrole contre importateurs | USD_CAD baisse (CAD soutenu), devises d'importateurs (JPY, INR) sous pression |
+| Inverse | Apaisement, réouverture, cessez-le-feu | tout se retourne, souvent en quelques minutes |
 
-Score : +20 si en kill zone avec SMT ou position correcte par rapport à
-l'ouverture de minuit, +10 si seulement en kill zone, 0 sinon.
+Règles :
+- Le mouvement évident (le pétrole lui-même) est souvent fait avant que le bot
+  ne lise la news. Cherche plutôt l'effet de second ordre que le marché n'a pas
+  encore intégré, ou la confirmation que la crise dure.
+- Un même pari décliné sur plusieurs instruments reste **un seul pari** : donne
+  le même `theme` (par exemple `petrole-hausse`). Le garde-fou plafonne le
+  risque cumulé d'un thème à 3 % du compte.
+- Prévois l'inverse : quel fait invaliderait la thèse (accord, réouverture,
+  démenti) ? Note-le dans la raison.
+- Méfie-toi des rumeurs, des comptes anonymes et des titres sensationnalistes.
+  Une news non confirmée ne vaut aucune étoile.
 
-## 5. Décision
+## 5. Taille, stop, objectif
 
-| Score total | Décision |
-|---|---|
-| ≥ 75 | BUY/SELL autorisé, taille normale |
-| 60–74 | BUY/SELL autorisé avec taille réduite de moitié |
-| < 60 | HOLD |
+- **Risque** : 4 étoiles → 1 % du compte, 5 étoiles → 1,5 %.
+  Unités = risque en dollars / distance du stop. Pour une action, ajoute 2 %
+  du prix à la distance du stop (risque de gap à l'ouverture), comme le fait
+  le garde-fou. Arrondis vers le bas.
+- **Exposition** : une action ou une crypto ne dépasse pas 25 % du compte en
+  montant engagé, et l'ensemble actions + crypto ne dépasse pas 100 % du
+  compte (aucun levier).
+- **Stop** : au-delà d'un niveau technique (plus bas de swing, sweep), avec
+  une marge d'environ 10 à 20 % de l'ATR. Jamais au milieu du bruit.
+- **Objectif** : la liquidité visée (PDH/PDL, equal highs/lows, haut de range,
+  FVG opposé) ou, pour un événement, le niveau correspondant à l'impact
+  estimé. R:R d'au moins 2, sinon HOLD.
+- **Vente à découvert** : interdite sur les actions et la crypto. Pour jouer
+  une baisse d'action, ne trade pas (ou cherche l'actif qui monte en face).
 
-Bloquants absolus (HOLD quel que soit le score) : annonce à fort impact dans
-les 30 minutes, fond fortement opposé, données de prix manquantes ou erreurs
-dans `errors` qui touchent l'instrument, série de pertes signalée dans
-`lecons.md` qui n'est pas résolue.
+## 6. Horaires
 
-## 6. Stop, objectif, taille
-
-- **Stop** : au-delà du point extrême du sweep (le plus bas pris pour un achat),
-  avec une marge d'environ 10 à 20 % de l'ATR H1 (`atr_h1`). Jamais au milieu
-  du bruit.
-- **Objectif** : la liquidité visée (PDH/PDL, equal highs/lows, haut/bas du
-  range H1, FVG H1 opposé). Le R:R (distance objectif / distance stop) doit
-  être d'au moins 2 : sinon HOLD. Le garde-fou le vérifie aussi.
-- **Taille** : risque au stop ≤ 1 % du compte (0,5 % si score 60–74).
-  Unités = risque en devise du compte / distance du stop, converti si la
-  devise de cotation n'est pas celle du compte. Arrondis vers le bas.
+- Forex et or : kill zones seulement (02:00–05:00 et 07:00–11:00, heure de New York).
+- Actions et ETF : séance US, entre 09:45 et 15:45 heure de New York.
+- Crypto : à toute heure, mais prudence le week-end (liquidité faible).
+- Partout : pas d'ouverture à moins de 30 minutes d'une annonce à fort impact.
 
 ## 7. Gestion des positions ouvertes
 
-- CLOSE si la thèse est invalidée : `CHoCH` H1 contre la position, annonce à
-  fort impact imminente avec un gain déjà acquis, ou news qui renverse le fond.
-- Sinon, laisser le stop et l'objectif travailler : ne pas fermer par
-  impatience.
+- **CLOSE** si la thèse est invalidée : CHoCH H1 contre la position, démenti ou
+  apaisement pour un trade d'événement, annonce à fort impact imminente avec un
+  gain déjà acquis.
+- Sinon, laisser le stop et l'objectif travailler : ne pas fermer par impatience.
+- Ne jamais renforcer une position perdante.
 
 ## 8. Raison
 
-La raison doit tenir en 2 à 4 phrases et citer : le score par bloc
-(F/S/L/T), le setup (par exemple « sweep PDL + CHoCH M15 + FVG »), le niveau
-visé et le R:R. Elle sert à la revue du journal pour écrire `lecons.md`.
+La raison tient en 3 à 5 phrases et cite :
+- la grille utilisée (A ou B) et les critères validés, par exemple « B : 1, 2,
+  3, 5 = 4 étoiles » ;
+- le catalyseur avec sa source ;
+- le niveau visé et le R:R ;
+- ce qui invaliderait la thèse.
+
+Elle sert à la revue du journal pour écrire `lecons.md`.

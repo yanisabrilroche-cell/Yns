@@ -10,8 +10,17 @@ def make_broker(settings) -> Broker:
     elif settings.broker == "oanda":
         from .oanda import OandaPracticeBroker
         b = OandaPracticeBroker(settings.oanda_token, settings.oanda_account_id)
+    elif settings.broker == "alpaca":
+        from .alpaca import AlpacaPaperBroker
+        b = AlpacaPaperBroker(settings.alpaca_key_id, settings.alpaca_secret_key)
+    elif settings.broker == "mixte":
+        from .alpaca import AlpacaPaperBroker
+        from .oanda import OandaPracticeBroker
+        from .router import RoutedBroker
+        b = RoutedBroker(OandaPracticeBroker(settings.oanda_token, settings.oanda_account_id),
+                         AlpacaPaperBroker(settings.alpaca_key_id, settings.alpaca_secret_key))
     else:
-        raise ValueError(f"Courtier inconnu : {settings.broker!r} (paper | oanda)")
+        raise ValueError(f"Courtier inconnu : {settings.broker!r} (paper | oanda | alpaca | mixte)")
     b.assert_demo()
     return b
 

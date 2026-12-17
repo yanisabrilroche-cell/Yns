@@ -27,6 +27,8 @@ class Settings:
     broker: str = "paper"
     oanda_token: str = ""
     oanda_account_id: str = ""
+    alpaca_key_id: str = ""
+    alpaca_secret_key: str = ""
     paper_starting_balance: float = 10_000.0
     paper_currency: str = "USD"
     trading_enabled: bool = False
@@ -75,6 +77,8 @@ def load_settings(env_file: str | None = ".env") -> Settings:
         broker=(e("BROKER") or "paper").lower(),
         oanda_token=e("OANDA_PRACTICE_TOKEN", ""),
         oanda_account_id=e("OANDA_PRACTICE_ACCOUNT_ID", ""),
+        alpaca_key_id=e("ALPACA_PAPER_KEY_ID", ""),
+        alpaca_secret_key=e("ALPACA_PAPER_SECRET_KEY", ""),
         paper_starting_balance=float(e("PAPER_STARTING_BALANCE") or 10_000),
         paper_currency=e("PAPER_CURRENCY") or "USD",
         trading_enabled=_bool(e("TRADING_ENABLED"), False),
