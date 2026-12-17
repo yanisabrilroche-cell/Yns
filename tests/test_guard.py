@@ -295,3 +295,17 @@ def test_per_class_values_need_every_class():
         "distance_stop_min_pct: {forex: 0.05}")
     with pytest.raises(RulesError):
         parse_rules(text)
+
+
+def test_cfd_without_volume_uses_whitelist_and_eur_account_conversion():
+    cfd = {"tradable": True, "volume_moyen_usd": None}
+    assert check(stock(), RULES, stock_ctx(instrument_info=cfd)).approved  # XOM est dans la liste
+    q = Quote("FRO", 19.99, 20.01, STOCK_TIME)
+    v = check(stock(instrument="FRO", taille=10, stop=19.0, objectif=23.0), RULES,
+              stock_ctx(quote=q, instrument_info=cfd))
+    assert any("inconnu (CFD)" in x for x in v.violations)
+    # Compte en EUR : sans taux, risque non calculable ; avec EUR_USD = 1,10, le risque est converti.
+    eur = Account("EUR", 10_000, 10_000)
+    assert any("conversion" in x for x in check(stock(), RULES, stock_ctx(account=eur)).violations)
+    v = check(stock(), RULES, stock_ctx(account=eur, conversion_rates={"USD": 1 / 1.10}))
+    assert v.approved and v.risque == pytest.approx(16 * (100.01 - 96 + 2.0002) / 1.10, abs=0.01)

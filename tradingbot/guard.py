@@ -19,7 +19,7 @@ import yaml
 
 from .broker import Account, Position, Quote
 from .data import EconomicEvent
-from .instruments import (CLASSES, NY, asset_class, fractional_allowed, news_currencies,
+from .instruments import (CLASSES, NY, asset_class, fractional_allowed, news_currencies, quote_currency,
                           quote_to_account_rate, us_regular_hours)
 from .models import Decision
 
@@ -67,6 +67,8 @@ class Rules:
     # actions
     actions_autorisees: str | tuple[str, ...] = ()        # "toutes" ou une liste
     actions_interdites: tuple[str, ...] = ()
+    # Volume inconnu (CFD MetaTrader) : seules ces actions très liquides sont acceptées.
+    actions_liquidite_garantie: tuple[str, ...] = ()
     action_prix_min: float = 0.0
     action_volume_moyen_min_usd: float = 0.0
     actions_vente_decouvert: bool = False
@@ -146,6 +148,7 @@ def parse_rules(markdown: str) -> Rules:
         risque_total_max_pct=float(g("risque_total_max_pct", 0) or 0),
         actions_autorisees=actions,
         actions_interdites=tuple(str(a).upper() for a in (g("actions_interdites") or ())),
+        actions_liquidite_garantie=tuple(str(a).upper() for a in (g("actions_liquidite_garantie") or ())),
         action_prix_min=float(g("action_prix_min", 0) or 0),
         action_volume_moyen_min_usd=float(g("action_volume_moyen_min_usd", 0) or 0),
         actions_vente_decouvert=bool(g("actions_vente_decouvert", False)),
@@ -179,6 +182,9 @@ class GuardContext:
     instrument_info: dict | None = None
     # Marché ouvert ? None = le garde-fou utilise sa propre horloge (séance US)
     market_open: bool | None = None
+    # Taux de conversion devise de cotation -> devise du compte, fournis par le bot quand
+    # ils ne se déduisent pas de l'instrument (ex. action en USD sur un compte en EUR).
+    conversion_rates: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -190,6 +196,11 @@ class GuardVerdict:
 
     def __bool__(self) -> bool:
         return self.approved
+
+
+def _rate(inst: str, price: float, ctx: "GuardContext") -> float | None:
+    r = quote_to_account_rate(inst, ctx.account.currency, price)
+    return r if r is not None else ctx.conversion_rates.get(quote_currency(inst))
 
 
 def _allowed(inst: str, cls: str, rules: Rules) -> bool:
@@ -256,7 +267,7 @@ def check(decision: Decision, rules: Rules, ctx: GuardContext) -> GuardVerdict:
 
     theme = decision.theme or inst.lower()
     risk = None
-    rate = quote_to_account_rate(inst, ctx.account.currency, price)
+    rate = _rate(inst, price, ctx)
 
     stop = decision.stop
     if stop is None or stop <= 0:
@@ -325,8 +336,7 @@ def check(decision: Decision, rules: Rules, ctx: GuardContext) -> GuardVerdict:
             engaged = 0.0
             for p in ctx.positions:
                 if asset_class(p.instrument) in ("action", "crypto"):
-                    engaged += abs(p.units) * p.avg_price * (
-                        quote_to_account_rate(p.instrument, ctx.account.currency, p.avg_price) or 1.0)
+                    engaged += abs(p.units) * p.avg_price * (_rate(p.instrument, p.avg_price, ctx) or 1.0)
             cap = nav * rules.levier_max_actions_crypto
             if engaged + notional > cap:
                 v.append(f"actions + crypto engagées {engaged + notional:.0f} > {cap:.0f} "
@@ -342,9 +352,13 @@ def check(decision: Decision, rules: Rules, ctx: GuardContext) -> GuardVerdict:
                 v.append(f"{inst} non négociable chez le courtier")
             if decision.action == "SELL" and info.get("shortable") is False:
                 v.append(f"{inst} non empruntable pour une vente à découvert")
-            vol = float(info.get("volume_moyen_usd") or 0)
-            if vol < rules.action_volume_moyen_min_usd:
-                v.append(f"volume moyen {vol / 1e6:.1f} M$ < min {rules.action_volume_moyen_min_usd / 1e6:g} M$")
+            vol = info.get("volume_moyen_usd")
+            if vol is None:
+                if inst not in rules.actions_liquidite_garantie:
+                    v.append(f"volume réel de {inst} inconnu (CFD) et absent de actions_liquidite_garantie")
+            elif float(vol) < rules.action_volume_moyen_min_usd:
+                v.append(f"volume moyen {float(vol) / 1e6:.1f} M$ < min "
+                         f"{rules.action_volume_moyen_min_usd / 1e6:g} M$")
         if price < rules.action_prix_min:
             v.append(f"prix {price} < minimum {rules.action_prix_min:g} (pas de penny stocks)")
 

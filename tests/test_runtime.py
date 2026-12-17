@@ -3,6 +3,7 @@ from datetime import date
 from types import SimpleNamespace as NS
 
 import httpx
+import pytest
 
 from tradingbot.bot import TradingBot
 from tradingbot.executor import Executor
@@ -265,3 +266,10 @@ def test_bot_wires_analysis_tool(settings, paper):
     TradingBot(settings, paper, eng, RecNotifier())
     out = eng.tool_handler("EUR_USD")
     assert out["instrument"] == "EUR_USD" and "analyse" in out and out["marche_ouvert"] is True
+
+
+def test_conversion_rates_from_broker_pairs(settings, paper, prices):
+    prices["EUR_USD"] = 1.10
+    bot = make_bot(settings, paper, Decision.hold("x"))
+    assert bot._conversion_rates("EUR", ["XOM", "BTC_USD"]) == {"USD": pytest.approx(1 / 1.10, rel=1e-3)}
+    assert bot._conversion_rates("USD", ["XOM"]) == {}

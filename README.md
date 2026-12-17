@@ -99,6 +99,7 @@ relire `data/journal.jsonl`, compléter `lecons.md` → seulement ensuite
 | `oanda` | compte de démo OANDA (`OANDA_PRACTICE_TOKEN`, `OANDA_PRACTICE_ACCOUNT_ID`) | forex, or (`XAU_USD`), argent |
 | `alpaca` | compte paper Alpaca (`ALPACA_PAPER_KEY_ID`, `ALPACA_PAPER_SECRET_KEY`) | actions et ETF US, crypto (`BTC_USD`) |
 | `mixte` | OANDA + Alpaca, chaque ordre part vers le bon courtier | tout |
+| `mt5` | compte DÉMO MetaTrader 5, n'importe quel courtier (`MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER`) | ce que le courtier propose : forex, or, crypto et actions en CFD |
 
 Avec `mixte`, le garde-fou mesure le risque en % de la somme des deux comptes,
 qui doivent être dans la même devise.
@@ -113,6 +114,44 @@ Chez Alpaca :
 
 Pour un autre courtier, implémentez `tradingbot/broker/base.py:Broker` et
 ajoutez-le à `make_broker`.
+
+### MetaTrader 5
+
+Le bot pilote le terminal MT5 avec la bibliothèque officielle `MetaTrader5`.
+Toutes ses positions, avec leur stop et leur objectif, apparaissent dans le
+terminal et dans l'application mobile MT5. Les ordres du bot portent le
+commentaire `claude-bot` et le numéro magique `20261217`.
+
+1. Ouvrez un compte **démo** MT5 chez le courtier de votre choix. Le bot vérifie
+   au démarrage et avant chaque ordre que c'est bien un compte démo, et refuse
+   sinon.
+2. Sur un PC **Windows** (ou un serveur Windows), installez le terminal MT5,
+   connectez-vous au compte, puis activez « Trading algorithmique » dans la
+   barre d'outils.
+3. `pip install -r requirements.txt` installe `MetaTrader5` sous Windows.
+4. Dans `.env` : `BROKER=mt5`, `MT5_LOGIN`, `MT5_PASSWORD` (mot de passe
+   principal), `MT5_SERVER` (nom exact du serveur affiché par MT5).
+5. `python -m tradingbot check` affiche le compte et le prix de chaque
+   instrument, ou l'erreur s'il ne trouve pas le symbole.
+6. Pour suivre depuis votre téléphone : application MT5, même compte. Le mot de
+   passe « investisseur » donne un accès en lecture seule.
+
+Ce que le connecteur gère d'un courtier à l'autre :
+- **Noms de symboles** : `EURUSD`, `EURUSD.m`, `#XOM`, `XOM.US`... sont trouvés
+  automatiquement. Si un nom est trop exotique (`GOLD` pour l'or), forcez-le :
+  `MT5_SYMBOLES=XAU_USD:GOLD`.
+- **Lots** : le bot raisonne en unités (devises, onces, actions, BTC). Il
+  convertit avec la taille de contrat du symbole et arrondit vers le bas au
+  pas de lot, donc le risque ne peut que diminuer. Une taille sous le lot
+  minimum est refusée.
+- **Heure du serveur** : MT5 date tout à l'heure du courtier (souvent UTC+2 ou
+  UTC+3). Le décalage est détecté sur les derniers prix, ou forcé avec
+  `MT5_DECALAGE_SERVEUR_HEURES`.
+- **Volume des actions** : un CFD n'a souvent pas de volume réel. Le
+  garde-fou n'accepte alors que les actions de `actions_liquidite_garantie`
+  dans `regles.md`.
+- **Compte en euros** : le risque d'une action en dollars est converti avec la
+  paire EUR/USD du courtier.
 
 ## Appel à Claude
 

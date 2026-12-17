@@ -13,6 +13,13 @@ instruments_autorises: [EUR_USD, GBP_USD, USD_JPY, AUD_USD, USD_CAD, USD_CHF,
                         XAU_USD, XAG_USD, BTC_USD, ETH_USD]
 actions_autorisees: toutes       # "toutes" (filtrées par liquidité) ou une liste de tickers
 actions_interdites: []           # tickers bannis, ex. [GME, AMC]
+# Sur MetaTrader (CFD), le volume réel est souvent inconnu : seules ces actions et ces ETF
+# très liquides sont alors acceptés. Ailleurs, le filtre de volume ci-dessous s'applique.
+actions_liquidite_garantie: [AAPL, MSFT, NVDA, AMZN, GOOGL, GOOG, META, TSLA, AVGO, BRK.B, JPM, V, MA,
+                             XOM, CVX, COP, SLB, HAL, OXY, LMT, NOC, RTX, GD, BA, DAL, UAL, AAL,
+                             WMT, COST, PG, KO, PEP, JNJ, UNH, LLY, MRK, PFE, ABBV, BAC, WFC, GS, MS,
+                             AMD, INTC, NFLX, ORCL, CRM, ADBE, DIS, CAT, DE, FCX, NEM,
+                             SPY, QQQ, IWM, DIA, GLD, SLV, USO, XLE, XLF, XLK, ITA, JETS, TLT]
 action_prix_min: 5               # pas de penny stocks
 action_volume_moyen_min_usd: 20000000  # au moins 20 M$ échangés par jour (moyenne 20 jours)
 actions_vente_decouvert: false   # pas de vente à découvert d'actions

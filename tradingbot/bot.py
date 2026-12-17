@@ -11,7 +11,7 @@ from .data import analyze_symbol, collect_snapshot
 from .decision import DecisionEngine
 from .executor import Executor
 from .guard import GuardContext, Rules, check, load_rules
-from .instruments import asset_class
+from .instruments import asset_class, quote_currency, quote_to_account_rate
 from .journal import Journal
 from .killswitch import KillSwitch
 from .notifier import Notifier
@@ -87,6 +87,27 @@ class TradingBot:
             "etoiles": decision.etoiles, "ouverte_le": now.isoformat(),
         }
         self._save_state(state)
+
+    def _conversion_rates(self, account_ccy: str, instruments) -> dict[str, float]:
+        """Taux devise de cotation -> devise du compte, via la paire de change du courtier.
+
+        Exemple : compte en EUR, action XOM en USD -> 1 / prix de EUR_USD.
+        Introuvable : le garde-fou refusera l'ordre (risque non calculable).
+        """
+        rates: dict[str, float] = {}
+        for inst in instruments:
+            q = quote_currency(inst)
+            if q in rates or quote_to_account_rate(inst, account_ccy, 1.0) is not None:
+                continue
+            for pair, invert in ((f"{account_ccy}_{q}", True), (f"{q}_{account_ccy}", False)):
+                try:
+                    mid = self.broker.get_quote(pair).mid
+                except Exception:
+                    continue
+                if mid > 0:
+                    rates[q] = 1 / mid if invert else mid
+                    break
+        return rates
 
     def _managed_exits(self, positions, ouvertes: dict) -> list[dict]:
         """Ferme une position dont l'objectif ou le stop est atteint, si le courtier ne l'a pas fait.
@@ -197,6 +218,8 @@ class TradingBot:
             open_risks=self._sync_open(positions),
             instrument_info=info,
             market_open=market_open,
+            conversion_rates=self._conversion_rates(
+                account.currency, [p.instrument for p in positions] + ([decision.instrument] if quote else [])),
         )
         verdict = check(decision, rules, ctx)
         report = self.executor.execute(decision, verdict)
