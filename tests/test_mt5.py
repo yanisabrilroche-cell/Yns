@@ -106,7 +106,9 @@ def test_demo_only(fake):
     with pytest.raises(LiveAccountRefused):
         MT5DemoBroker(123, "pw", "Courtier", mt5=FakeMT5(trade_mode=1))  # compte de concours
     with pytest.raises(ValueError):
-        MT5DemoBroker("", "", "", mt5=fake)
+        MT5DemoBroker("123", "", "", mt5=fake)  # identifiants incomplets
+    MT5DemoBroker("", "", "", mt5=fake)        # aucun : compte déjà ouvert dans le terminal
+    assert fake.init_kwargs == {}
 
 
 def test_order_refused_if_account_becomes_live(mt5, fake):

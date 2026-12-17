@@ -66,7 +66,30 @@ Cycle : `données → Claude → garde-fou → exécution → journal → alerte
    l'objectif ou le stop est atteint si le courtier ne l'a pas fait (cas de la
    crypto chez Alpaca, qui n'accepte pas d'ordre d'objectif).
 
-## Installation
+## Installation simple (Windows + MetaTrader 5)
+
+1. Ouvrez MetaTrader 5, connectez-vous à votre compte **démo** et cliquez sur
+   « Trading algorithmique » (le bouton devient vert). Laissez MT5 ouvert.
+2. Décompressez le dossier du bot où vous voulez (par exemple dans Documents).
+3. Double-cliquez sur **`INSTALLER.bat`**. Il installe Python si besoin (relancez-le
+   alors une fois), puis les composants, puis pose trois questions :
+   - MT5 est-il ouvert ? Répondez Entrée (oui) : pas d'identifiant à saisir ;
+   - votre clé API Claude (créée sur console.anthropic.com) ;
+   - Telegram (facultatif).
+   Il teste ensuite la connexion et affiche votre compte démo.
+4. Double-cliquez sur **`DEMARRER.bat`** : le bot tourne, en lecture seule.
+
+| Fichier | Rôle |
+|---|---|
+| `DEMARRER.bat` | lance le bot (fermez la fenêtre pour l'arrêter) |
+| `VERIFIER.bat` | teste la connexion et affiche l'état |
+| `ACTIVER_TRADING.bat` | autorise le bot à passer des ordres (compte démo), après confirmation |
+| `LECTURE_SEULE.bat` | revient en lecture seule |
+| `ARRET_URGENCE.bat` | ferme toutes les positions et bloque le bot |
+| `REPRENDRE.bat` | lève l'arrêt d'urgence |
+| `CONFIGURER.bat` | relance les questions (changer de clé, ajouter Telegram) |
+
+## Installation (manuelle)
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate

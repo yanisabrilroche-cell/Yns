@@ -73,8 +73,9 @@ class MT5DemoBroker(Broker):
     def __init__(self, login: int | str, password: str, server: str, path: str | None = None,
                  symbol_overrides: dict[str, str] | None = None, server_offset_hours: float | None = None,
                  mt5: Any = None, clock: Callable[[], float] = _time.time):
-        if not login or not password or not server:
-            raise ValueError("MT5_LOGIN, MT5_PASSWORD et MT5_SERVER sont requis.")
+        if (login or password or server) and not (login and password and server):
+            raise ValueError("MT5_LOGIN, MT5_PASSWORD et MT5_SERVER vont ensemble : remplissez les trois, "
+                             "ou aucun pour utiliser le compte déjà ouvert dans le terminal MT5.")
         if mt5 is None:
             try:
                 import MetaTrader5 as mt5  # type: ignore[no-redef]
@@ -89,11 +90,13 @@ class MT5DemoBroker(Broker):
         self._offset_checked = 0.0
         self._sym: dict[str, str] = {}   # instrument -> symbole MT5
         self._inst: dict[str, str] = {}  # symbole MT5 -> instrument
-        kw = {"login": int(login), "password": password, "server": server}
+        # Sans identifiants : le bot se raccroche au compte déjà connecté dans le terminal MT5.
+        kw: dict[str, Any] = {"login": int(login), "password": password, "server": server} if login else {}
         if path:
             kw["path"] = path
         if not mt5.initialize(**kw):
-            raise RuntimeError(f"Connexion MT5 impossible : {mt5.last_error()}")
+            raise RuntimeError(f"Connexion MT5 impossible : {mt5.last_error()}. Le terminal MT5 est-il "
+                               "installé, ouvert et connecté au compte démo ?")
         self.assert_demo()
 
     # --- sécurité -----------------------------------------------------------
