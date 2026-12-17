@@ -1,0 +1,32 @@
+{
+  ".claude/settings.json": {
+    "mtime": 1797500790.8698401,
+    "seen": 1797500979.9997368,
+    "ast_hash": "743784ba5e7092d2110f4cefd2d35838",
+    "semantic_hash": "743784ba5e7092d2110f4cefd2d35838"
+  },
+  ".claude/CLAUDE.md": {
+    "mtime": 1797500790.874077,
+    "seen": 1797500979.9997418,
+    "ast_hash": "9b31786b637be3c13978bec4c2330752",
+    "semantic_hash": "9b31786b637be3c13978bec4c2330752"
+  },
+  ".claude/skills/karpathy-guidelines/SKILL.md": {
+    "mtime": 1797500790.8870804,
+    "seen": 1797500979.9997437,
+    "ast_hash": "568fe33228692e85543530ce376f695f",
+    "semantic_hash": "568fe33228692e85543530ce376f695f"
+  },
+  "CLAUDE.md": {
+    "mtime": 1797500790.8657866,
+    "seen": 1797500979.9997451,
+    "ast_hash": "83002ea5db332b40a385c8bc35c52169",
+    "semantic_hash": "83002ea5db332b40a385c8bc35c52169"
+  },
+  "README.md": {
+    "mtime": 1797372933.9751952,
+    "seen": 1797500979.9997463,
+    "ast_hash": "56f152a0c549980095d5f6f06b6de907",
+    "semantic_hash": "56f152a0c549980095d5f6f06b6de907"
+  }
+}
