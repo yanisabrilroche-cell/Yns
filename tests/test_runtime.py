@@ -15,7 +15,7 @@ from tradingbot.scheduler import Scheduler
 
 from .conftest import NOW
 
-BUY = Decision(action="BUY", instrument="EUR_USD", taille=1000, stop=1.095, raison="test")
+BUY = Decision(action="BUY", instrument="EUR_USD", taille=1000, stop=1.095, objectif=1.12, raison="test")
 
 
 # --- exécuteur -----------------------------------------------------------------
@@ -116,7 +116,7 @@ class FakeEngine:
         self.decision = decision
         self.calls = []
 
-    def decide(self, rules_md, lessons_md, snapshot, journal_tail):
+    def decide(self, rules_md, lessons_md, snapshot, journal_tail, methode_md=""):
         self.calls.append((rules_md, lessons_md, snapshot, journal_tail))
         return self.decision, {"model": "fake"}
 

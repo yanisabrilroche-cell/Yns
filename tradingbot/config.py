@@ -49,6 +49,7 @@ class Settings:
     data_dir: Path = Path("data")
     rules_file: Path = Path("regles.md")
     lessons_file: Path = Path("lecons.md")
+    methode_file: Path = Path("methode.md")
 
     @property
     def journal_file(self) -> Path:
@@ -92,6 +93,7 @@ def load_settings(env_file: str | None = ".env") -> Settings:
         data_dir=Path(e("DATA_DIR") or "data"),
         rules_file=Path(e("RULES_FILE") or "regles.md"),
         lessons_file=Path(e("LESSONS_FILE") or "lecons.md"),
+        methode_file=Path(e("METHODE_FILE") or "methode.md"),
     )
     s.data_dir.mkdir(parents=True, exist_ok=True)
     return s

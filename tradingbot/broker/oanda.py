@@ -85,12 +85,15 @@ class OandaPracticeBroker(Broker):
         return out
 
     # --- écriture ---------------------------------------------------------
-    def place_market_order(self, instrument: str, units: float, stop_loss: float) -> OrderResult:
+    def place_market_order(self, instrument: str, units: float, stop_loss: float,
+                           take_profit: float | None = None) -> OrderResult:
         body = {"order": {
             "type": "MARKET", "instrument": instrument, "units": str(int(units)),
             "timeInForce": "FOK", "positionFill": "DEFAULT",
             "stopLossOnFill": {"price": _fmt_price(instrument, stop_loss), "timeInForce": "GTC"},
         }}
+        if take_profit:
+            body["order"]["takeProfitOnFill"] = {"price": _fmt_price(instrument, take_profit), "timeInForce": "GTC"}
         try:
             d = self._send("POST", f"/accounts/{self.account_id}/orders", body)
         except httpx.HTTPStatusError as exc:

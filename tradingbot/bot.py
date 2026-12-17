@@ -81,7 +81,9 @@ class TradingBot:
 
         snapshot, events = collect_snapshot(self.broker, self.s.instruments, self.s.news_feeds,
                                             self.s.calendar_url, http=self.http, now=now)
-        decision, meta = self.engine.decide(rules_md, lessons_md, snapshot.to_dict(), self.journal.tail(20))
+        methode_md = self.s.methode_file.read_text(encoding="utf-8") if self.s.methode_file.exists() else ""
+        decision, meta = self.engine.decide(rules_md, lessons_md, snapshot.to_dict(), self.journal.tail(20),
+                                            methode_md)
 
         account = self.broker.get_account()
         quote = None

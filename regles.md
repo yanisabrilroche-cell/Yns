@@ -24,6 +24,9 @@ perte_max_journaliere_pct: 2.0   # au-delà, plus aucune nouvelle position du jo
 heures_trading_utc: [7, 20]      # ouverture de positions entre 07:00 et 20:00 UTC
 jours_trading: [0, 1, 2, 3, 4]   # 0 = lundi ... 4 = vendredi
 blackout_news_minutes: 30        # pas d'ouverture ±30 min autour d'une annonce à fort impact
+objectif_obligatoire: true       # chaque BUY/SELL doit fixer un take profit
+ratio_rr_min: 2.0                # gain visé ≥ 2 fois le risque (distance objectif / distance stop)
+kill_zones_ny: [[2, 5], [7, 11]] # ouverture seulement en kill zone Londres ou New York (heure de New York)
 ```
 
 ## Principes (pour Claude)

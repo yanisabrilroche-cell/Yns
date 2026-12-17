@@ -8,7 +8,8 @@ from tradingbot.config import Settings
 
 ROOT = Path(__file__).resolve().parent.parent
 # Mardi 10:00 UTC : dans les heures de trading par défaut.
-NOW = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
+# 13:00 UTC = 08:00 à New York (hiver) : dans les heures de trading et la kill zone New York
+NOW = datetime(2026, 12, 15, 13, 0, tzinfo=timezone.utc)
 
 
 @pytest.fixture

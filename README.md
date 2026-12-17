@@ -14,7 +14,8 @@ dans un journal et envoie une alerte.
 | # | Module | Fichier |
 |---|--------|---------|
 | 1 | Connexion courtier (lecture, puis ordres) | `tradingbot/broker/` — `paper.py` (simulateur), `oanda.py` (démo OANDA) |
-| 2 | Données : prix, news RSS, calendrier économique | `tradingbot/data.py` |
+| 2 | Données : prix D1/H1/M15, news RSS, calendrier économique | `tradingbot/data.py` |
+| 2b | Analyse ICT/SMT calculée en code (structure, FVG, sessions, kill zones, SMT) | `tradingbot/analysis.py` |
 | 3 | Décision Claude + recherche web → JSON | `tradingbot/decision.py`, `tradingbot/models.py` |
 | 4 | Garde-fou (refuse tout ordre hors `regles.md`) | `tradingbot/guard.py` |
 | 5 | Exécution | `tradingbot/executor.py` |
@@ -34,7 +35,10 @@ Cycle : `données → Claude → garde-fou → exécution → journal → alerte
    bon côté, distance du stop, risque max par trade (converti dans la devise
    du compte ; conversion inconnue ⇒ refus), positions max, une position par
    instrument, trades max par jour, perte journalière max, heures/jours de
-   trading, blackout ±30 min autour des annonces à fort impact.
+   trading, blackout ±30 min autour des annonces à fort impact, objectif
+   (take profit) obligatoire et du bon côté, R:R minimum (2 par défaut),
+   ouverture seulement dans les kill zones Londres (02:00–05:00) et New York
+   (07:00–11:00), en heure de New York (heure d'été gérée).
    Les limites sont lues dans le bloc ` ```yaml regles ` de `regles.md`.
 4. **Toute réponse douteuse de Claude devient `HOLD`** : JSON invalide,
    refus, réponse tronquée, erreur API.
@@ -80,11 +84,32 @@ pipeline. `BROKER=oanda` : compte de démo OANDA (`OANDA_PRACTICE_TOKEN`,
 
 Modèle `claude-opus-5-5` (`CLAUDE_MODEL`), réflexion adaptative, effort
 `high` (`CLAUDE_EFFORT`), outil serveur `web_search` (5 recherches max par
-cycle), `regles.md` + `lecons.md` dans le prompt système (mis en cache), et
-les 20 dernières entrées du journal. Le repli serveur (`fallbacks: "default"`)
+cycle), `regles.md` + `methode.md` + `lecons.md` dans le prompt système (mis
+en cache), et les 20 dernières entrées du journal. Le repli serveur (`fallbacks: "default"`)
 est activé : si le modèle décline, l'API rejoue la requête sur un modèle de
 repli. Chaque cycle consomme des jetons facturés (avec recherche web) : un
 cycle toutes les 15 min, c'est ~96 appels par jour.
+
+## Méthode de trading
+
+Avant chaque appel à Claude, `tradingbot/analysis.py` calcule en code, sans
+regarder le futur :
+- la structure de marché D1, H1 et M15 (swings, BOS, CHoCH, tendance) ;
+- le dealing range H1 et la zone premium / discount ;
+- les fair value gaps H1 et M15 non invalidés, avec leur état (mitigé ou non) ;
+- les niveaux de session (plus haut/bas de la veille, range asiatique,
+  ouverture de minuit de New York) et s'ils ont été pris ;
+- les equal highs / equal lows (liquidité) ;
+- l'heure de New York et la kill zone active ;
+- les corrélations H1 entre paires et les divergences SMT.
+
+Claude reçoit ce résumé avec les 24 dernières bougies H1, et applique
+`methode.md` : un score de confluence sur 100 (fondamentale 30, structure 25,
+liquidité et déclencheur 25, timing et SMT 20). Il trade à partir de 60, à
+demi-taille entre 60 et 74, sinon HOLD. Il fixe un stop au-delà du sweep et un
+objectif sur la liquidité visée. `methode.md` est un résumé des skills du
+plugin ci-dessous : modifiez-le pour changer la façon dont le bot raisonne.
+Les limites dures restent dans `regles.md`, contrôlées par le garde-fou.
 
 ## Tests
 
@@ -124,5 +149,6 @@ lequel utiliser.
 
 Dans ce dépôt, les skills sont aussi chargés sans installation
 (`.claude/skills` pointe vers le dossier du plugin). Ils servent à Claude
-Code dans vos conversations ; le moteur de décision du bot ne les lit pas :
-il lit `regles.md`, `lecons.md` et le journal.
+Code dans vos conversations ; le moteur de décision du bot ne les lit pas
+directement : il lit `regles.md`, `methode.md` (leur version condensée),
+`lecons.md` et le journal.

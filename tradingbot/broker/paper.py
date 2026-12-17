@@ -13,6 +13,9 @@ from typing import Callable
 
 from .base import Account, Broker, Candle, OrderResult, Position, Quote
 
+GRANULARITY_STEP = {"M5": timedelta(minutes=5), "M15": timedelta(minutes=15), "H1": timedelta(hours=1),
+                    "H4": timedelta(hours=4), "D": timedelta(days=1)}
+
 DEFAULT_PRICES = {"EUR_USD": 1.08, "GBP_USD": 1.27, "USD_JPY": 150.0, "AUD_USD": 0.66}
 
 
@@ -40,6 +43,7 @@ class PaperBroker(Broker):
         self.balance = starting_balance
         self.positions: dict[str, Position] = {}
         self.stops: dict[str, float] = {}
+        self.targets: dict[str, float] = {}
         self._next_id = 1
         self._load()
 
@@ -54,6 +58,7 @@ class PaperBroker(Broker):
             self.balance = d["balance"]
             self.positions = {k: Position(**v) for k, v in d["positions"].items()}
             self.stops = d.get("stops", {})
+            self.targets = d.get("targets", {})
             self._next_id = d.get("next_id", 1)
 
     def _save(self) -> None:
@@ -63,6 +68,7 @@ class PaperBroker(Broker):
                 "balance": self.balance,
                 "positions": {k: vars(v) for k, v in self.positions.items()},
                 "stops": self.stops,
+                "targets": self.targets,
                 "next_id": self._next_id,
             }, indent=2))
 
@@ -79,11 +85,12 @@ class PaperBroker(Broker):
 
     def _check_stops(self) -> None:
         for inst in list(self.positions):
-            p, stop = self.positions[inst], self.stops.get(inst)
-            if stop is None:
-                continue
+            p, stop, tp = self.positions[inst], self.stops.get(inst), self.targets.get(inst)
             q = self.get_quote(inst)
-            if (p.units > 0 and q.bid <= stop) or (p.units < 0 and q.ask >= stop):
+            exit_price = q.bid if p.units > 0 else q.ask
+            hit_stop = stop is not None and (exit_price <= stop if p.units > 0 else exit_price >= stop)
+            hit_tp = tp is not None and (exit_price >= tp if p.units > 0 else exit_price <= tp)
+            if hit_stop or hit_tp:
                 self.close_position(inst)
 
     def get_account(self) -> Account:
@@ -92,11 +99,14 @@ class PaperBroker(Broker):
         return Account(self.currency, round(self.balance, 2), round(self.balance + upl, 2), len(self.positions))
 
     def get_candles(self, instrument: str, granularity: str = "H1", count: int = 50) -> list[Candle]:
-        now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        step = GRANULARITY_STEP.get(granularity, timedelta(hours=1))
+        now = datetime.now(timezone.utc)
+        origin = datetime(2000, 1, 3, tzinfo=timezone.utc)
+        last = origin + ((now - origin) // step) * step  # début de la bougie en cours
         out = []
         for i in range(count, 0, -1):
             o, c = self.price_source(instrument), self.price_source(instrument)
-            out.append(Candle(now - timedelta(hours=i), o, max(o, c) * 1.0005, min(o, c) * 0.9995, c))
+            out.append(Candle(last - i * step, o, max(o, c) * 1.0005, min(o, c) * 0.9995, c))
         return out
 
     def get_positions(self) -> list[Position]:
@@ -107,7 +117,8 @@ class PaperBroker(Broker):
         return out
 
     # --- écriture ---------------------------------------------------------
-    def place_market_order(self, instrument: str, units: float, stop_loss: float) -> OrderResult:
+    def place_market_order(self, instrument: str, units: float, stop_loss: float,
+                           take_profit: float | None = None) -> OrderResult:
         if units == 0:
             return OrderResult(False, message="taille nulle")
         q = self.get_quote(instrument)
@@ -116,6 +127,8 @@ class PaperBroker(Broker):
             return OrderResult(False, message="position déjà ouverte sur cet instrument (simulateur)")
         self.positions[instrument] = Position(instrument, units, price)
         self.stops[instrument] = stop_loss
+        if take_profit:
+            self.targets[instrument] = take_profit
         oid = str(self._next_id)
         self._next_id += 1
         self._save()
@@ -124,6 +137,7 @@ class PaperBroker(Broker):
     def close_position(self, instrument: str) -> OrderResult:
         p = self.positions.pop(instrument, None)
         self.stops.pop(instrument, None)
+        self.targets.pop(instrument, None)
         if p is None:
             return OrderResult(False, message="aucune position")
         q = self.get_quote(instrument)

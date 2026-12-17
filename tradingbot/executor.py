@@ -43,5 +43,5 @@ class Executor:
             r = self.broker.close_position(decision.instrument)
         else:
             units = int(decision.taille) * (1 if decision.action == "BUY" else -1)
-            r = self.broker.place_market_order(decision.instrument, units, decision.stop)
+            r = self.broker.place_market_order(decision.instrument, units, decision.stop, decision.objectif)
         return ExecutionReport(r.ok, False, r.message, r.order_id, r.fill_price)

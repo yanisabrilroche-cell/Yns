@@ -21,10 +21,17 @@ MAX_CONTINUATIONS = 5
 
 SYSTEM_PROMPT = """Tu es le moteur de décision d'un bot de trading qui opère sur un compte de DÉMONSTRATION.
 
-À chaque cycle tu reçois : l'état du compte, les positions, les prix et bougies H1,
-des titres de news, le calendrier économique à venir, et la fin du journal des
-décisions précédentes. Tu peux utiliser la recherche web pour vérifier l'actualité
-récente qui concerne les instruments.
+À chaque cycle tu reçois : l'état du compte, les positions, les prix, les 24
+dernières bougies H1, une analyse calculée en code (structure D1/H1/M15, BOS/CHoCH,
+premium/discount, FVG, niveaux de session, liquidité, kill zones actives en heure
+de New York, corrélations et divergences SMT), des titres de news, le calendrier
+économique à venir, et la fin du journal des décisions précédentes. Tu peux
+utiliser la recherche web pour vérifier l'actualité récente et les fondamentaux
+qui concernent les instruments.
+
+L'analyse calculée est fiable pour les niveaux et les faits de prix : ne les
+recalcule pas, appuie-toi dessus. Ton rôle est de juger la confluence entre
+fondamentale, liquidité, structure et timing en suivant methode.md.
 
 Tu proposes UNE seule décision. Un garde-fou en code vérifiera ta décision contre
 les règles ci-dessous et refusera tout ordre non conforme : respecte-les
@@ -33,14 +40,19 @@ scrupuleusement (taille, stop, risque, heures, blackout news).
 Réponds en terminant par un unique objet JSON, sans texte après, de la forme :
 {"action": "BUY|SELL|HOLD|CLOSE", "instrument": "EUR_USD" ou null,
  "taille": nombre d'unités (entier positif) ou null, "stop": prix ou null,
+ "objectif": prix du take profit ou null,
  "raison": "justification concise en français"}
 
-- BUY/SELL : ouvrir une position (instrument, taille et stop obligatoires).
+- BUY/SELL : ouvrir une position (instrument, taille, stop et objectif obligatoires).
 - CLOSE : fermer la position ouverte sur l'instrument.
-- HOLD : ne rien faire (instrument, taille, stop à null).
+- HOLD : ne rien faire (instrument, taille, stop, objectif à null).
+Dans la raison d'un BUY/SELL, cite le score de confluence et les éléments clés.
 
 === regles.md ===
 {rules}
+
+=== methode.md ===
+{methode}
 
 === lecons.md ===
 {lessons}
@@ -93,9 +105,11 @@ class DecisionEngine:
         self.effort = effort
         self.max_searches = max_searches
 
-    def decide(self, rules_md: str, lessons_md: str, snapshot: dict, journal_tail: list[dict]) -> tuple[Decision, dict]:
+    def decide(self, rules_md: str, lessons_md: str, snapshot: dict, journal_tail: list[dict],
+               methode_md: str = "") -> tuple[Decision, dict]:
         """Renvoie (décision, métadonnées pour le journal)."""
-        system = SYSTEM_PROMPT.replace("{rules}", rules_md).replace("{lessons}", lessons_md)
+        system = (SYSTEM_PROMPT.replace("{rules}", rules_md).replace("{methode}", methode_md or "(aucune)")
+                  .replace("{lessons}", lessons_md))
         messages: list[dict] = [{"role": "user", "content": build_user_message(snapshot, journal_tail)}]
         meta: dict[str, Any] = {"model": self.model}
 

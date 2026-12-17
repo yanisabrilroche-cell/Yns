@@ -29,6 +29,10 @@ def ctx(**kw):
 def buy(**kw):
     d = dict(action="BUY", instrument="EUR_USD", taille=10_000, stop=1.0950, raison="test")
     d.update(kw)
+    # Objectif par défaut largement au-delà du prix (R:R confortable) pour ne pas gêner les autres tests
+    if "objectif" not in kw and d["stop"] is not None:
+        d["objectif"] = d["stop"] * (1.05 if d["action"] == "BUY" else 0.95)
+    d.update(kw)
     return Decision(**d)
 
 
@@ -143,3 +147,35 @@ def test_rules_parsing_errors():
         parse_rules(text)
     with pytest.raises(RulesError):
         parse_rules("```yaml regles\nmode: demo\n```")
+
+
+# --- objectif, R:R et kill zones ---------------------------------------------------
+
+def test_objective_required_and_side():
+    assert any("objectif" in x for x in check(buy(objectif=None), RULES, ctx()).violations)
+    assert any("objectif" in x for x in check(buy(objectif=1.0990), RULES, ctx()).violations)
+
+
+def test_reward_risk_minimum():
+    # risque = 1.1001 - 1.0950 = 0.0051 ; objectif +0.0051*1.5 -> R:R 1,5 < 2
+    v = check(buy(objectif=1.1001 + 0.0051 * 1.5), RULES, ctx())
+    assert any("R:R" in x for x in v.violations)
+    assert check(buy(objectif=1.1001 + 0.0051 * 2.5), RULES, ctx()).approved
+
+
+def test_kill_zones_in_new_york_time_winter_and_summer():
+    # hiver (EST, UTC-5) : 13:00 UTC = 08:00 NY -> dans la zone ; 11:00 UTC = 06:00 NY -> hors zone
+    assert check(buy(), RULES, ctx()).approved
+    assert any("kill zones" in x for x in check(buy(), RULES, ctx(now=NOW.replace(hour=11))).violations)
+    # été (EDT, UTC-4) : 12:00 UTC = 08:00 NY -> dans la zone
+    summer = NOW.replace(month=7, day=15, hour=12)  # mercredi
+    assert not any("kill zones" in x for x in check(buy(), RULES, ctx(now=summer)).violations)
+
+
+def test_new_rule_keys_are_optional():
+    text = (ROOT / "regles.md").read_text()
+    for key in ("objectif_obligatoire", "ratio_rr_min", "kill_zones_ny"):
+        text = "\n".join(l for l in text.splitlines() if not l.startswith(key))
+    from tradingbot.guard import parse_rules
+    r = parse_rules(text)
+    assert r.ratio_rr_min == 0 and not r.objectif_obligatoire and r.kill_zones_ny == ()

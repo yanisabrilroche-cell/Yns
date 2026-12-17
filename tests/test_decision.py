@@ -85,3 +85,12 @@ def test_engine_holds_on_api_error():
     exc = anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.anthropic.com"))
     d, meta = engine(FakeMessages(exc=exc)).decide("r", "l", {}, [])
     assert d.action == "HOLD" and "error" in meta
+
+
+def test_engine_includes_method_and_objective():
+    good = '{"action": "BUY", "instrument": "EUR_USD", "taille": 1000, "stop": 1.09, "objectif": 1.12, "raison": "x"}'
+    fake = FakeMessages([response(content=[text_block(good)])])
+    d, _ = engine(fake).decide("R", "L", {}, [], "METHODE ICT")
+    assert d.objectif == 1.12
+    system = fake.calls[0]["system"][0]["text"]
+    assert "METHODE ICT" in system and '"objectif"' in system

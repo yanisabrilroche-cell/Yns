@@ -45,7 +45,8 @@ def test_collect_snapshot(paper):
                                     http=client, now=NOW)
     d = snap.to_dict()
     assert d["quotes"]["EUR_USD"]["bid"] > 0
-    assert len(d["candles"]["EUR_USD"]) == 48
+    assert len(d["candles"]["EUR_USD"]) == 24
+    assert "EUR_USD" in d["analysis"]["instruments"]
     assert d["news"][0]["title"] == "Fed hawkish"
     assert d["calendar"][0]["title"] == "CPI m/m"
-    assert events[0].time - NOW == timedelta(hours=3, minutes=30)
+    assert events[0].time - NOW == timedelta(minutes=30)

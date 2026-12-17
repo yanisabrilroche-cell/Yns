@@ -91,6 +91,10 @@ def test_oanda_order_body_and_fill():
     o = bodies[0]["order"]
     assert o["units"] == "-1000" and o["type"] == "MARKET"
     assert o["stopLossOnFill"]["price"] == "151.235"
+    assert "takeProfitOnFill" not in o
+
+    oanda(handler).place_market_order("USD_JPY", -1000, 151.23456, 147.0)
+    assert bodies[1]["order"]["takeProfitOnFill"] == {"price": "147.000", "timeInForce": "GTC"}
 
 
 def test_oanda_order_rejection():
@@ -110,3 +114,13 @@ def test_oanda_refuses_live_host():
 def test_oanda_requires_credentials():
     with pytest.raises(ValueError):
         OandaPracticeBroker("", "")
+
+
+def test_paper_take_profit_closes_position(tmp_path):
+    prices = {"EUR_USD": 1.1000}
+    b = PaperBroker(price_source=lambda i: prices[i], state_file=tmp_path / "paper.json")
+    b.place_market_order("EUR_USD", 1000, 1.0950, 1.1100)
+    assert b.targets == {"EUR_USD": 1.1100}
+    prices["EUR_USD"] = 1.1101
+    b.get_positions()
+    assert b.positions == {} and b.targets == {}

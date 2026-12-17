@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import yaml
 
@@ -47,6 +48,21 @@ class Rules:
     heures_trading_utc: tuple[int, int]
     jours_trading: tuple[int, ...]
     blackout_news_minutes: int
+    # Règles facultatives (valeurs par défaut = désactivées).
+    ratio_rr_min: float = 0.0
+    objectif_obligatoire: bool = False
+    kill_zones_ny: tuple[tuple[float, float], ...] = ()
+
+
+NY = ZoneInfo("America/New_York")
+
+
+def _hour(value) -> float:
+    """Accepte 7, 7.5 ou "07:30"."""
+    if isinstance(value, str):
+        hh, _, mm = value.partition(":")
+        return int(hh) + int(mm or 0) / 60
+    return float(value)
 
 
 def parse_rules(markdown: str) -> Rules:
@@ -75,6 +91,9 @@ def parse_rules(markdown: str) -> Rules:
         heures_trading_utc=(int(h[0]), int(h[1])),
         jours_trading=tuple(int(d) for d in data["jours_trading"]),
         blackout_news_minutes=int(data["blackout_news_minutes"]),
+        ratio_rr_min=float(data.get("ratio_rr_min", 0) or 0),
+        objectif_obligatoire=bool(data.get("objectif_obligatoire", False)),
+        kill_zones_ny=tuple((_hour(a), _hour(b)) for a, b in (data.get("kill_zones_ny") or [])),
     )
 
 
@@ -160,6 +179,20 @@ def check(decision: Decision, rules: Rules, ctx: GuardContext) -> GuardVerdict:
         if dist_pct > rules.distance_stop_max_pct:
             v.append(f"stop trop loin ({dist_pct:.3f} % > {rules.distance_stop_max_pct} %)")
 
+        target = decision.objectif
+        if target is None or target <= 0:
+            if rules.objectif_obligatoire:
+                v.append("objectif (take profit) obligatoire absent")
+        else:
+            if decision.action == "BUY" and target <= price:
+                v.append(f"objectif {target} doit être au-dessus du prix d'achat {price}")
+            elif decision.action == "SELL" and target >= price:
+                v.append(f"objectif {target} doit être sous le prix de vente {price}")
+            elif rules.ratio_rr_min > 0 and abs(price - stop) > 0:
+                rr = abs(target - price) / abs(price - stop)
+                if rr < rules.ratio_rr_min:
+                    v.append(f"R:R {rr:.2f} < minimum {rules.ratio_rr_min:g}")
+
         if size and size > 0:
             rate = quote_to_account_rate(inst, ctx.account.currency, price)
             if rate is None:
@@ -187,6 +220,12 @@ def check(decision: Decision, rules: Rules, ctx: GuardContext) -> GuardVerdict:
     start, end = rules.heures_trading_utc
     if not (start <= ctx.now.hour < end):
         v.append(f"hors heures de trading ({start}h-{end}h UTC)")
+    if rules.kill_zones_ny:
+        ny = ctx.now.astimezone(NY)
+        h = ny.hour + ny.minute / 60
+        if not any(a <= h < b for a, b in rules.kill_zones_ny):
+            zones = ", ".join(f"{a:g}h-{b:g}h" for a, b in rules.kill_zones_ny)
+            v.append(f"hors kill zones ({zones} heure de New York ; il est {ny:%H:%M} à New York)")
 
     window = timedelta(minutes=rules.blackout_news_minutes)
     currencies = set(inst.split("_"))

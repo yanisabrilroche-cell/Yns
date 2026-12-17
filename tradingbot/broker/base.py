@@ -84,7 +84,8 @@ class Broker(ABC):
 
     # --- écriture ----------------------------------------------------------
     @abstractmethod
-    def place_market_order(self, instrument: str, units: float, stop_loss: float) -> OrderResult: ...
+    def place_market_order(self, instrument: str, units: float, stop_loss: float,
+                           take_profit: float | None = None) -> OrderResult: ...
 
     @abstractmethod
     def close_position(self, instrument: str) -> OrderResult: ...

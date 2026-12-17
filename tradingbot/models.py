@@ -11,6 +11,7 @@ class Decision(BaseModel):
     instrument: str | None = None
     taille: float | None = Field(default=None, description="Nombre d'unités, toujours positif")
     stop: float | None = Field(default=None, description="Prix du stop-loss")
+    objectif: float | None = Field(default=None, description="Prix de l'objectif (take profit)")
     raison: str = ""
 
     @model_validator(mode="after")
@@ -33,8 +34,9 @@ DECISION_JSON_SCHEMA = {
         "instrument": {"type": ["string", "null"]},
         "taille": {"type": ["number", "null"]},
         "stop": {"type": ["number", "null"]},
+        "objectif": {"type": ["number", "null"]},
         "raison": {"type": "string"},
     },
-    "required": ["action", "instrument", "taille", "stop", "raison"],
+    "required": ["action", "instrument", "taille", "stop", "objectif", "raison"],
     "additionalProperties": False,
 }

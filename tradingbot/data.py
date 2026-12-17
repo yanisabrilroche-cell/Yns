@@ -12,6 +12,7 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 
+from .analysis import analyze_all
 from .broker import Broker
 
 CURRENCY_OF_COUNTRY = {  # le calendrier ForexFactory utilise le code devise dans "country"
@@ -54,6 +55,7 @@ class MarketSnapshot:
     positions: list[dict]
     quotes: dict[str, dict]
     candles: dict[str, list[dict]]
+    analysis: dict = field(default_factory=dict)
     news: list[dict] = field(default_factory=list)
     calendar: list[dict] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
@@ -122,6 +124,10 @@ def fetch_calendar(url: str, client: httpx.Client) -> tuple[list[EconomicEvent],
         return [], [f"calendrier {url}: {exc}"]
 
 
+# Unités de temps récupérées : D1 pour le biais, H1 pour la structure et les sessions, M15 pour l'entrée.
+CANDLE_PLAN = {"D": 30, "H1": 96, "M15": 96}
+
+
 def collect_snapshot(
     broker: Broker,
     instruments: list[str],
@@ -137,17 +143,26 @@ def collect_snapshot(
 
     acct = broker.get_account()
     positions = [vars(p) for p in broker.get_positions()]
-    quotes, candles = {}, {}
+    quotes, candles, raw, mids = {}, {}, {}, {}
     for inst in instruments:
         try:
             q = broker.get_quote(inst)
             quotes[inst] = {"bid": q.bid, "ask": q.ask, "mid": round(q.mid, 6), "time": q.time.isoformat()}
+            mids[inst] = q.mid
+            raw[inst] = {g: broker.get_candles(inst, g, n) for g, n in CANDLE_PLAN.items()}
+            # Seules les 24 dernières bougies H1 partent telles quelles vers Claude ;
+            # le reste est résumé par l'analyse ICT/SMT ci-dessous (moins de tokens).
             candles[inst] = [
                 {"t": c.time.isoformat(), "o": c.open, "h": c.high, "l": c.low, "c": c.close}
-                for c in broker.get_candles(inst, "H1", 48)
+                for c in raw[inst]["H1"][-24:]
             ]
         except Exception as exc:
             errors.append(f"prix {inst}: {exc}")
+    try:
+        analysis = analyze_all(raw, mids, now)
+    except Exception as exc:
+        analysis = {}
+        errors.append(f"analyse: {exc}")
 
     news, errs = fetch_news(news_feeds, http)
     errors += errs
@@ -156,7 +171,7 @@ def collect_snapshot(
     upcoming = [e for e in events if e.time >= now][:30]
 
     snap = MarketSnapshot(
-        time=now, account=vars(acct), positions=positions, quotes=quotes, candles=candles,
+        time=now, account=vars(acct), positions=positions, quotes=quotes, candles=candles, analysis=analysis,
         news=[n.to_dict() for n in news[:25]], calendar=[e.to_dict() for e in upcoming], errors=errors,
     )
     return snap, events
