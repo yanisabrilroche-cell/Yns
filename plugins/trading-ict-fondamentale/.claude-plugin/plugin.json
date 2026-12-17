@@ -1,0 +1,7 @@
+{
+  "name": "trading-ict-fondamentale",
+  "version": "1.0.0",
+  "description": "17 skills de trading en français : ICT, SMT, orderflow, positionnement COT, analyse fondamentale et news, intermarchés, sources de données gratuites, checklist de confluence et revue du journal du bot démo.",
+  "author": { "name": "yanisabrilroche-cell" },
+  "keywords": ["trading", "ict", "smt", "orderflow", "forex", "fondamentale", "macro", "news"]
+}

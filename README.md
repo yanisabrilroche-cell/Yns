@@ -95,19 +95,34 @@ python -m pytest -q
 Aucun test n'appelle de service externe : Claude, OANDA, Telegram, SMTP et
 les flux de données sont simulés.
 
-## Skills Claude Code (`.claude/skills/`)
+## Plugin de skills de trading
 
-Connaissances de trading que Claude Code charge quand le sujet se présente
-(dans ce dépôt) :
+Les 17 skills de trading sont regroupés dans le plugin
+`trading-ict-fondamentale` (`plugins/trading-ict-fondamentale/`). Ce dépôt
+sert aussi de marketplace de plugins. Pour l'installer dans Claude Code,
+dans tous vos projets :
+
+```
+/plugin install trading-ict-fondamentale --marketplace yanisabrilroche-cell/Yns
+```
+
+Depuis un terminal : `claude plugin install trading-ict-fondamentale --marketplace yanisabrilroche-cell/Yns`.
+Répondez `y` pour ajouter la marketplace, puis choisissez la portée. Le
+dépôt étant privé, GitHub doit être configuré sur l'ordinateur qui installe.
+
+Point d'entrée : le skill `trading-sommaire` résume les 16 autres et dit
+lequel utiliser.
 
 | Thème | Skills |
 |---|---|
+| Sommaire | `trading-sommaire` |
 | ICT | `ict-market-structure`, `ict-liquidity`, `ict-pd-arrays`, `ict-time-sessions`, `ict-trade-model` |
 | SMT | `smt-divergence` |
 | Orderflow et positionnement | `orderflow-analysis`, `cot-positioning` |
 | Fondamentale et informations publiques | `macro-fundamentals-fx`, `central-bank-analysis`, `economic-release-trading`, `news-impact-assessment`, `intermarket-analysis`, `market-data-free-sources` |
 | Décision et revue | `trading-confluence-checklist`, `trading-bot-journal-review` |
 
-Ces skills servent à Claude Code dans vos conversations. Le moteur de
-décision du bot (API Claude) ne les lit pas : il lit `regles.md`,
-`lecons.md` et le journal.
+Dans ce dépôt, les skills sont aussi chargés sans installation
+(`.claude/skills` pointe vers le dossier du plugin). Ils servent à Claude
+Code dans vos conversations ; le moteur de décision du bot ne les lit pas :
+il lit `regles.md`, `lecons.md` et le journal.

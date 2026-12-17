@@ -1,0 +1,14 @@
+{
+  "name": "yns",
+  "owner": {
+    "name": "yanisabrilroche-cell"
+  },
+  "plugins": [
+    {
+      "name": "trading-ict-fondamentale",
+      "source": "./plugins/trading-ict-fondamentale",
+      "description": "17 skills de trading : ICT, SMT, orderflow, COT, fondamentale, news, intermarchés, confluence et revue du journal."
+    }
+  ],
+  "description": "Plugins de trading en français du projet de bot démo."
+}
