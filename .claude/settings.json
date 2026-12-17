@@ -1,10 +1,49 @@
 {
   "extraKnownMarketplaces": {
     "roblox-skills": {
-      "source": { "source": "github", "repo": "EL4CTEO/roblox-skills" }
+      "source": {
+        "source": "github",
+        "repo": "EL4CTEO/roblox-skills"
+      }
     }
   },
   "enabledPlugins": {
     "roblox-skills@roblox-skills": true
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "graphify hook-guard search",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "graphify hook-guard read",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "graphify hook-guard compact",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
   }
 }
