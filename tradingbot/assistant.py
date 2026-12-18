@@ -13,12 +13,43 @@ import argparse
 import getpass
 import re
 import shutil
+import socket
 import sys
 from pathlib import Path
 from typing import Callable
 
 ENV = Path(".env")
 EXAMPLE = Path(".env.example")
+IBKR_PAPER_PORTS = (4002, 7497)  # IB Gateway paper, TWS paper
+IBKR_LIVE_PORTS = (4001, 7496)
+
+
+def port_open(host: str, port: int, timeout: float = 0.5) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def detect_ibkr(host: str = "127.0.0.1", probe: Callable[[str, int], bool] = port_open) -> tuple[int | None, str]:
+    """Cherche IB Gateway / TWS sur cette machine. Renvoie (port, "paper" | "reel" | "absent")."""
+    for port in IBKR_PAPER_PORTS:
+        if probe(host, port):
+            return port, "paper"
+    for port in IBKR_LIVE_PORTS:
+        if probe(host, port):
+            return None, "reel"
+    return None, "absent"
+
+
+IBKR_HELP = """   Pour connecter Interactive Brokers :
+   1. Ouvrez IB Gateway (téléchargement : interactivebrokers.com, rubrique
+      « IB Gateway », version « Stable »).
+   2. Choisissez « IB API » et « Paper Trading », puis connectez-vous avec
+      l'identifiant et le mot de passe de votre compte PAPER (démo).
+   3. Dans IB Gateway : Configure -> Settings -> API -> Settings, DÉCOCHEZ
+      « Read-Only API » (sinon le bot ne pourra pas passer d'ordres)."""
 
 
 def update_env(text: str, values: dict[str, str]) -> str:
@@ -44,18 +75,55 @@ def ask_yes(question: str, default: bool, ask: Callable[[str], str] = input) -> 
     return default if not answer else answer[0] in "oy"
 
 
+def configure_ibkr(values: dict[str, str], ask: Callable[[str], str], out: Callable[[str], None],
+                   probe: Callable[[str, int], bool] = port_open) -> None:
+    values["BROKER"] = "ibkr"
+    while True:
+        port, state = detect_ibkr(probe=probe)
+        if state == "paper":
+            values["IBKR_PORT"] = str(port)
+            out(f"   ✔ IB Gateway détecté en mode Paper Trading (port {port}).")
+            out("   Pensez à décocher « Read-Only API » dans ses réglages, si ce n'est pas fait.")
+            return
+        if state == "reel":
+            out("   ⛔ IB Gateway est ouvert en mode RÉEL. Fermez-le et reconnectez-vous en « Paper Trading ».")
+        else:
+            out("   IB Gateway n'est pas encore ouvert sur cet ordinateur.")
+            out(IBKR_HELP)
+        if ask("   Appuyez sur Entrée une fois IB Gateway connecté (ou tapez « plus tard ») : ").strip().lower() \
+                .startswith("p"):
+            values["IBKR_PORT"] = str(IBKR_PAPER_PORTS[0])
+            out("   D'accord : relancez VERIFIER quand IB Gateway sera ouvert.")
+            return
+
+
 def configure(ask: Callable[[str], str] = input, ask_secret: Callable[[str], str] = getpass.getpass,
-              env: Path = ENV, example: Path = EXAMPLE, out: Callable[[str], None] = print) -> dict[str, str]:
+              env: Path = ENV, example: Path = EXAMPLE, out: Callable[[str], None] = print,
+              probe: Callable[[str, int], bool] = port_open) -> dict[str, str]:
     out("=" * 64)
     out(" Configuration du bot de trading (compte DÉMO uniquement)")
     out("=" * 64)
     if not env.exists():
         shutil.copy(example, env)
     text = env.read_text(encoding="utf-8")
-    values: dict[str, str] = {"BROKER": "mt5", "TRADING_ENABLED": "false"}
+    values: dict[str, str] = {"TRADING_ENABLED": "false"}
 
-    out("\n1) MetaTrader 5")
-    out("   Le plus simple : ouvrez MT5, connectez-vous à votre compte DÉMO,")
+    out("\n1) Courtier")
+    out("   [1] Interactive Brokers, compte paper (recommandé, Mac et Windows)")
+    out("   [2] MetaTrader 5, compte démo (Windows uniquement)")
+    choice = ask("   Votre choix (Entrée = 1) : ").strip()
+    if choice != "2":
+        configure_ibkr(values, ask, out, probe)
+    else:
+        configure_mt5(values, ask, ask_secret, out)
+
+    return _finish(text, values, ask, ask_secret, env, out)
+
+
+def configure_mt5(values: dict[str, str], ask: Callable[[str], str], ask_secret: Callable[[str], str],
+                  out: Callable[[str], None]) -> None:
+    values["BROKER"] = "mt5"
+    out("\n   MetaTrader 5 — le plus simple : ouvrez MT5, connectez-vous à votre compte DÉMO,")
     out("   puis cliquez sur « Trading algorithmique » pour qu'il soit vert.")
     if ask_yes("   MT5 est-il ouvert et connecté à votre compte démo ?", True, ask):
         values.update({"MT5_LOGIN": "", "MT5_PASSWORD": "", "MT5_SERVER": ""})
@@ -66,6 +134,9 @@ def configure(ask: Callable[[str], str] = input, ask_secret: Callable[[str], str
         values["MT5_PASSWORD"] = ask_secret("   Mot de passe principal : ").strip()
         values["MT5_SERVER"] = ask("   Serveur (exactement comme dans MT5, ex. Courtier-Demo) : ").strip()
 
+
+def _finish(text: str, values: dict[str, str], ask: Callable[[str], str], ask_secret: Callable[[str], str],
+            env: Path, out: Callable[[str], None]) -> dict[str, str]:
     out("\n2) Clé API Claude")
     current = read_env_value(text, "ANTHROPIC_API_KEY")
     out("   Créez-la sur https://console.anthropic.com (rubrique « API Keys »).")
@@ -108,8 +179,11 @@ def set_trading(enabled: bool, env: Path = ENV, ask: Callable[[str], str] = inpu
     return True
 
 
-def check_connection(out: Callable[[str], None] = print) -> bool:
-    """Teste la connexion au courtier configuré et affiche le compte."""
+def check_connection(out: Callable[[str], None] = print, prune: bool = False, env: Path = ENV) -> bool:
+    """Teste la connexion au courtier configuré et affiche le compte.
+
+    prune=True retire de INSTRUMENTS (.env) ceux que le compte ne propose pas.
+    """
     from .broker import LiveAccountRefused, make_broker
     from .config import load_settings
 
@@ -123,13 +197,20 @@ def check_connection(out: Callable[[str], None] = print) -> bool:
     except Exception as exc:
         out(f"\n⚠ Connexion impossible : {exc}")
         return False
-    out(f"\n✔ Connecté : compte DÉMO, solde {a.balance:.2f} {a.currency}, {a.open_position_count} position(s).")
+    out(f"\n✔ Connecté : compte DÉMO, valeur {a.nav:,.2f} {a.currency}, {a.open_position_count} position(s).")
+    ok, missing = [], []
     for inst in s.instruments:
         try:
             q = b.get_quote(inst)
             out(f"   {inst:8} {q.bid} / {q.ask}")
+            ok.append(inst)
         except Exception as exc:
-            out(f"   {inst:8} indisponible chez ce courtier ({str(exc)[:80]})")
+            out(f"   {inst:8} indisponible sur ce compte ({str(exc)[:80]})")
+            missing.append(inst)
+    if prune and missing and ok and env.exists():
+        env.write_text(update_env(env.read_text(encoding="utf-8"), {"INSTRUMENTS": ",".join(ok)}),
+                       encoding="utf-8")
+        out(f"   -> Retirés de la liste surveillée : {', '.join(missing)}")
     return True
 
 
@@ -146,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if set_trading(False) else 1
     if not args.verifier:
         configure()
-    return 0 if check_connection() else 1
+    return 0 if check_connection(prune=not args.verifier) else 1
 
 
 if __name__ == "__main__":

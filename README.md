@@ -66,6 +66,50 @@ Cycle : `données → Claude → garde-fou → exécution → journal → alerte
    l'objectif ou le stop est atteint si le courtier ne l'a pas fait (cas de la
    crypto chez Alpaca, qui n'accepte pas d'ordre d'objectif).
 
+## Installation simple (Mac + Interactive Brokers) — recommandée
+
+Aucun Windows, aucun MetaTrader : le bot parle directement à **IB Gateway**,
+le petit logiciel de connexion d'Interactive Brokers.
+
+**Une seule fois :**
+1. Créez votre compte Interactive Brokers, puis activez le **Paper Trading**
+   (compte démo, gratuit) depuis le Portail Client : Paramètres → Paramètres du
+   compte → Compte Paper Trading. Notez l'identifiant *paper* reçu.
+2. Téléchargez **IB Gateway (version Stable)** sur le site d'Interactive Brokers
+   et installez-le.
+3. Ouvrez IB Gateway : choisissez **IB API** et **Paper Trading**, puis
+   connectez-vous avec l'identifiant *paper*.
+4. Dans IB Gateway : Configure → Settings → API → Settings, **décochez
+   « Read-Only API »**. Recommandé : dans « Lock and Exit », choisissez
+   « Auto restart » pour qu'il ne se déconnecte pas chaque nuit.
+5. Décompressez le dossier du bot (par exemple dans Documents), puis
+   **clic droit sur `INSTALLER.command` → Ouvrir → Ouvrir** (macOS demande
+   cette confirmation la première fois seulement). L'installateur :
+   - installe Python tout seul (via `uv`, sans mot de passe administrateur) ;
+   - détecte IB Gateway automatiquement : appuyez sur **Entrée** ;
+   - demande votre clé API Claude (console.anthropic.com), puis Telegram (facultatif) ;
+   - affiche votre compte démo et retire les instruments que votre compte ne
+     peut pas trader.
+6. Double-cliquez sur **`DEMARRER.command`** : le bot tourne, en lecture seule.
+
+**Ensuite, au quotidien :** IB Gateway ouvert + `DEMARRER.command`. Le Mac ne
+se met pas en veille tant que le bot tourne (`caffeinate`), sauf si vous fermez
+le capot sans être sur secteur. IB demande de se reconnecter dans IB Gateway
+environ une fois par semaine.
+
+| Fichier (Mac) | Rôle |
+|---|---|
+| `DEMARRER.command` | lance le bot (fermez la fenêtre pour l'arrêter) |
+| `VERIFIER.command` | teste la connexion et affiche l'état |
+| `ACTIVER_TRADING.command` | autorise les ordres (compte démo), après confirmation |
+| `LECTURE_SEULE.command` | revient en lecture seule |
+| `ARRET_URGENCE.command` | ferme toutes les positions et bloque le bot |
+| `REPRENDRE.command` | lève l'arrêt d'urgence |
+| `CONFIGURER.command` | relance les questions |
+
+Sous Windows, les fichiers `.bat` du même nom font la même chose, et
+`INSTALLER.bat` propose aussi Interactive Brokers.
+
 ## Installation simple (Windows + MetaTrader 5)
 
 1. Ouvrez MetaTrader 5, connectez-vous à votre compte **démo** et cliquez sur
@@ -122,6 +166,7 @@ relire `data/journal.jsonl`, compléter `lecons.md` → seulement ensuite
 | `oanda` | compte de démo OANDA (`OANDA_PRACTICE_TOKEN`, `OANDA_PRACTICE_ACCOUNT_ID`) | forex, or (`XAU_USD`), argent |
 | `alpaca` | compte paper Alpaca (`ALPACA_PAPER_KEY_ID`, `ALPACA_PAPER_SECRET_KEY`) | actions et ETF US, crypto (`BTC_USD`) |
 | `mixte` | OANDA + Alpaca, chaque ordre part vers le bon courtier | tout |
+| `ibkr` (recommandé) | compte **Paper** Interactive Brokers via IB Gateway ou TWS (`IBKR_PORT`, 4002 par défaut) ; Mac, Linux ou Windows | forex, or, actions et ETF US, crypto selon le pays |
 | `mt5` | compte DÉMO MetaTrader 5, n'importe quel courtier (`MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER`) | ce que le courtier propose : forex, or, crypto et actions en CFD |
 
 Avec `mixte`, le garde-fou mesure le risque en % de la somme des deux comptes,
@@ -137,6 +182,20 @@ Chez Alpaca :
 
 Pour un autre courtier, implémentez `tradingbot/broker/base.py:Broker` et
 ajoutez-le à `make_broker`.
+
+### Interactive Brokers
+
+- **Démo garantie** : le bot refuse les ports du compte réel (4001, 7496) et
+  vérifie que chaque compte connecté est un compte *paper* (identifiant qui
+  commence par `D`). Sinon il s'arrête.
+- **Données** : sans abonnement, les prix du compte paper sont différés de
+  ~15 min (`IBKR_DONNEES_TEMPS_REEL=false`). Suffisant pour la démo ; à
+  activer quand vous aurez les abonnements de données.
+- **Ordres** : ordre au marché avec stop et objectif attachés (bracket), posés
+  chez IB et actifs même bot éteint. Pour la crypto, IB n'accepte pas d'ordre
+  attaché : le bot surveille le stop et l'objectif à chaque cycle.
+- **Crypto** : via PAXOS (repli ZEROHASH) ; disponibilité variable selon le
+  pays de résidence. L'installateur retire ce qui n'est pas disponible.
 
 ### MetaTrader 5
 

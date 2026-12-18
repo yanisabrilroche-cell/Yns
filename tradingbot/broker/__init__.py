@@ -13,6 +13,11 @@ def make_broker(settings) -> Broker:
     elif settings.broker == "alpaca":
         from .alpaca import AlpacaPaperBroker
         b = AlpacaPaperBroker(settings.alpaca_key_id, settings.alpaca_secret_key)
+    elif settings.broker == "ibkr":
+        from .ibkr import IBKRPaperBroker
+        b = IBKRPaperBroker(settings.ibkr_host, settings.ibkr_port, settings.ibkr_client_id,
+                            crypto_exchange=settings.ibkr_crypto_exchange,
+                            realtime_data=settings.ibkr_realtime_data)
     elif settings.broker == "mt5":
         from .mt5 import MT5DemoBroker, parse_symbol_overrides
         b = MT5DemoBroker(settings.mt5_login, settings.mt5_password, settings.mt5_server,
@@ -26,7 +31,7 @@ def make_broker(settings) -> Broker:
         b = RoutedBroker(OandaPracticeBroker(settings.oanda_token, settings.oanda_account_id),
                          AlpacaPaperBroker(settings.alpaca_key_id, settings.alpaca_secret_key))
     else:
-        raise ValueError(f"Courtier inconnu : {settings.broker!r} (paper | oanda | alpaca | mixte | mt5)")
+        raise ValueError(f"Courtier inconnu : {settings.broker!r} (paper | ibkr | oanda | alpaca | mixte | mt5)")
     b.assert_demo()
     return b
 

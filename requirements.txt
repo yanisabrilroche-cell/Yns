@@ -4,5 +4,9 @@ pydantic>=2.6
 python-dotenv>=1.0
 PyYAML>=6.0
 pytest>=8.0
+# Fuseaux horaires (heure de New York) : indispensable sous Windows, sans effet ailleurs
+tzdata>=2024.1
+# Interactive Brokers (BROKER=ibkr), via IB Gateway
+ib_async>=2.0
 # Connecteur MetaTrader 5 (BROKER=mt5) : bibliothèque officielle, Windows uniquement
 MetaTrader5>=5.0; sys_platform == "win32"

@@ -29,7 +29,14 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = load_settings(args.env)
     load_rules(settings.rules_file)  # échoue tôt si regles.md est invalide
-    broker = make_broker(settings)
+    try:
+        broker = make_broker(settings)
+    except (RuntimeError, ValueError, ImportError, ConnectionError, OSError) as exc:
+        # Message lisible pour un utilisateur non technique, sans trace Python.
+        print(f"\nConnexion au courtier impossible : {exc}\n"
+              "Vérifiez que le logiciel du courtier est ouvert et connecté au compte DÉMO, "
+              "puis relancez.", file=sys.stderr)
+        return 2
 
     if args.command == "check":
         acct = broker.get_account()
